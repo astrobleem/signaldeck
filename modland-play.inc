@@ -1,0 +1,112 @@
+/* The browser never chooses a sound port on its own. Each playback helper
+ * validates the entire score before enabling that explicitly selected chip. */
+static int mod_vgm(const char *file)
+{
+    unsigned char h[12];
+    FILE *in=fopen(file,"rb");
+    long size;
+    unsigned long declared;
+    int ok=0;
+    if(!in) return 0;
+    if(fread((char *)h,1,sizeof(h),in)==sizeof(h) && !memcmp(h,"Vgm ",4) &&
+        !fseek(in,0L,SEEK_END) && (size=ftell(in))>=65L) {
+        declared=(unsigned long)h[4] | ((unsigned long)h[5]<<8) |
+                 ((unsigned long)h[6]<<16) | ((unsigned long)h[7]<<24);
+        ok=declared==(unsigned long)size-4;
+    }
+    fclose(in);
+    return ok;
+}
+
+struct mod_player {
+    const char *key, *label, *helper, *mode;
+};
+
+static const struct mod_player mod_players[] = {
+    {"f","F OPL2/FM","/bin/opl2play","--adlib-388"},
+    {"t","T Tandy PSG","/bin/tandyplay","--tandy-ex"},
+    {"p","P PC-98 26K","/bin/26kplay","--pc98-26k"},
+    {"s","S PC speaker (one voice)","/bin/sdpcspk","--speaker"}
+};
+#define MOD_PLAYERS (sizeof(mod_players)/sizeof(mod_players[0]))
+
+/* --check validates the score without touching sound hardware.
+ * Keep playback explicit: a compatible score does not prove a chip is wired. */
+static int mod_run_player(const struct mod_player *player, const char *file, int checking)
+{
+    int pid, result, status, fd;
+    pid=(int)fork();
+    if(!pid) {
+        if(checking) {
+            fd=open("/dev/null",O_WRONLY);
+            if(fd<0 || dup2(fd,STDOUT_FILENO)<0 || dup2(fd,STDERR_FILENO)<0)
+                _exit(127);
+            if(fd>STDERR_FILENO) close(fd);
+        }
+        execl(player->helper,player->helper,checking?"--check":player->mode,file,(char *)0);
+        _exit(127);
+    }
+    if(pid<0) return -1;
+    do { result=(int)waitpid(pid,&status,0); } while(result<0 && errno==EINTR);
+    if(result<0 || !WIFEXITED(status)) return -2;
+    return WEXITSTATUS(status);
+}
+
+static void mod_play(const char *file)
+{
+    char answer[12];
+    unsigned int i;
+    int status, usable=0;
+    unsigned char available[MOD_PLAYERS];
+    for(i=0;i<MOD_PLAYERS;++i) {
+        available[i]=(access(mod_players[i].helper,X_OK)==0 &&
+                      mod_run_player(&mod_players[i],file,1)==0);
+        if(available[i]) ++usable;
+    }
+    if(!usable) {
+        puts("No installed player supports this track. Saved file kept.");
+        return;
+    }
+    puts("Installed players that accept this track:");
+    for(i=0;i<MOD_PLAYERS;++i) if(available[i]) puts(mod_players[i].label);
+    printf("Choice (Enter keeps the file without playing): ");
+    if(!mod_line(answer,sizeof(answer)) || !*answer) return;
+    for(i=0;i<MOD_PLAYERS;++i) {
+        if(available[i] && !strcasecmp(answer,mod_players[i].key)) break;
+    }
+    if(i==MOD_PLAYERS) {
+        puts("That playback option is not available for this track.");
+        return;
+    }
+    status=mod_run_player(&mod_players[i],file,0);
+    if(status==-1) puts("Not enough memory to start playback.");
+    else if(status==-2) puts("Playback ended early; saved track kept.");
+    else if(status==0) puts("Playback finished.");
+    else puts("The selected hardware could not play this track; saved file kept.");
+}
+
+static void mod_download(const char *url, enum mod_kind kind)
+{
+    char tmp[13], plain[13], dest[13], answer[12];
+    const char *save=tmp;
+    int unpacked=0;
+    printf("Download this track? (y/N) ");
+    if(!mod_line(answer,sizeof(answer)) || strcasecmp(answer,"y")) return;
+    if(mod_http(url,tmp,MAX_FILE)) return;
+    if(kind==MOD_VGZ) {
+        save=plain;
+        unpacked=mod_unpack(tmp,plain);
+        if(!unpacked) {
+            puts("Could not unpack this VGZ (damaged, too large, or insufficient memory).");
+            goto out;
+        }
+    }
+    if(!mod_vgm(save)) puts("Not a complete VGM score; nothing saved.");
+    else if(mod_publish(save,"vgm",dest)) {
+        printf("Saved %s. Replay: signaldeck play %s\n",dest,dest);
+        mod_play(dest);
+    } else puts("Could not save a new TRACKnnn.VGM file.");
+out:
+    if(unpacked) unlink(plain);
+    unlink(tmp);
+}

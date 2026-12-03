@@ -330,10 +330,19 @@ static int gd3_check(int fd, unsigned long at, unsigned long size)
             if ((got=read(fd,image+i,n-i))<=0) return -1;
         for (i=0; i<n; i+=2) {
             last=!image[i] && !image[i+1];
+#ifdef STREAM_LEGACY_PSG
+            /* Some archive rips pad a valid tag with extra NUL words.
+             * The speaker mode does not read or display tag strings. */
+            if (nuls>=11 && !last) return -1;
+#endif
             nuls+=last;
         }
     }
+#ifdef STREAM_LEGACY_PSG
+    return nuls>=11 && last ? 0 : -1;
+#else
     return nuls==11 && last ? 0 : -1;
+#endif
 }
 
 /* Read the header (at most 256 bytes, up to the data) into image and
@@ -350,7 +359,13 @@ static int vgm_header(int fd, struct vgm *g, unsigned int *hdr)
     while (n<0x40 && (got=read(fd,image+n,0x40-n))>0) n+=got;
     if (n!=0x40 || memcmp(image,"Vgm ",4) || le32(4)!=g->size-4) return -1;
     g->version=le32(8);
+#ifdef STREAM_LEGACY_PSG
+    if (g->version<0x100 || g->version>0x171) return -1;
+    if (g->version<0x150) g->first=0x0c; /* Data begins at file offset 0x40. */
+    else
+#else
     if (g->version<0x150 || g->version>0x171) return -1;
+#endif
     g->first=le32(0x34);
     if (g->first<0x0c || g->first>=g->size-0x34) return -1;
     g->first+=0x34;

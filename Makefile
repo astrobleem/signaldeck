@@ -5,7 +5,19 @@ CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
 .PHONY: all clean
-all: elksvgm sbpcm opl2play 26kplay tandyplay
+all: signaldeck sdmodland sdunvgz sdpcspk elksvgm sbpcm opl2play 26kplay tandyplay
+
+signaldeck: signaldeck.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ signaldeck.c
+
+sdmodland: sdmodland.c modland-http.inc modland-play.inc
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodland.c
+
+sdunvgz: sdunvgz.c vgz.c vgz.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -maout-stack=6144 -o $@ sdunvgz.c vgz.c
+
+sdpcspk: pcspeaker-vgm.c stream.inc ptime.inc status.inc status.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ pcspeaker-vgm.c
 
 elksvgm: elksvgm.c ui.inc ptime.inc status.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ elksvgm.c
@@ -23,4 +35,4 @@ tandyplay: tandyplay.c stream.inc ptime.inc fade.inc status.inc status.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tandyplay.c
 
 clean:
-	rm -f elksvgm sbpcm opl2play 26kplay tandyplay
+	rm -f signaldeck sdmodland sdunvgz sdpcspk elksvgm sbpcm opl2play 26kplay tandyplay

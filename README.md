@@ -1,5 +1,18 @@
 # Signal Deck for ELKS
 
+Run `signaldeck` to open the text-mode music menu. It only shows browsing
+and bundled-song options that are installed. Online browsing, when installed,
+opens Modland through plain HTTP on your existing ELKS network. No WebNX or
+Nano-X is needed. Press **B** to browse; a number opens a folder or track,
+`/word` filters the current list, **N/P** page, and **B/Q** go back or quit.
+Choose a track and confirm to save it as `track001.vgm` (or the next free
+number) in the current directory. VGZ is unpacked on the machine. The player
+asks which installed sound hardware to use; Enter saves without playing.
+The PC speaker is a one-voice, tones-only fallback for supported single
+PSG scores. It drops the other voices and all noise.
+Run `signaldeck play track001.vgm` from the same directory to play it again.
+Not all archive chip formats have a player.
+
 An 80×25 keyboard player for real-mode ELKS. The PC-98 and Tandy
 screens show actual key/volume state sent to the selected chip, not a
 spectrum or an estimate of sound pressure. On the direct PC-98 and
@@ -66,11 +79,12 @@ hardware envelope drops out half way through the fade.
 - **Tandy 1000 EX**: raw single-chip SN76489-style PSG stream at 3.579545 MHz.
 - **Sound Blaster PCM**: uncompressed 8-bit unsigned mono WAV, 4–20 kHz,
   through a working ELKS `/dev/dsp`. Use a kernel with its Sound Blaster PCM driver.
-- **AdLib / Sound Blaster OPL2**: raw single YM3812 melodic stream at
+- **AdLib / Sound Blaster OPL2**: raw single YM3812 stream at
   3.579545 MHz and a confirmed idle OPL2-compatible interface at 388h;
-  no rhythm mode or OPL3 features. This is not a PCM mode.
+  melodic and rhythm-mode playback, without OPL3 or CSM. This is not a PCM mode.
 
-The ordinary VGM modes have an 8 KiB and two-minute limit. None plays
+The ordinary VGM modes have an 8 KiB and two-minute limit. OPL2 instead
+streams up to 512 KiB within the same two-minute limit. No helper directly plays
 VGZ, data blocks or multi-chip scores, and only `--pc98-stream` replays
 loops. PCM is limited to four minutes. The `--pc98-stream` and
 `--tandy-stream` views show live meters and a clock reported by their
