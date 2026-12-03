@@ -85,6 +85,40 @@ static void mod_play(const char *file)
     else puts("The selected hardware could not play this track; saved file kept.");
 }
 
+static const struct mod_player module_player={
+    "s","S Sound Blaster (real-time MOD)","/bin/sdmodplay","--sb"
+};
+
+static int is_module(const char *file)
+{
+    unsigned n=strlen(file);
+    return n>=4 && !strcasecmp(file+n-4,".mod");
+}
+
+static void mod_play_module(const char *file)
+{
+    char answer[12];
+    int s;
+    if(access(module_player.helper,X_OK)!=0) {
+        puts("MOD playback is not installed; saved file kept.");
+        return;
+    }
+    if(mod_run_player(&module_player,file,1)!=0) {
+        puts("Not a supported four-channel ProTracker MOD; saved file kept.");
+        return;
+    }
+    if(access("/dev/dsp",W_OK)!=0) {
+        puts("Sound Blaster output is not configured; saved file kept.");
+        return;
+    }
+    puts(module_player.label);
+    printf("Choice (Enter saves without playing): ");
+    if(!mod_line(answer,sizeof(answer)) || strcasecmp(answer,"s")) return;
+    s=mod_run_player(&module_player,file,0);
+    if(!s) puts("Playback finished.");
+    else puts("Sound Blaster playback failed; saved file kept.");
+}
+
 static void mod_download(const char *url, enum mod_kind kind)
 {
     char tmp[13], plain[13], dest[13], answer[12];
@@ -101,7 +135,12 @@ static void mod_download(const char *url, enum mod_kind kind)
             goto out;
         }
     }
-    if(!mod_vgm(save)) puts("Not a complete VGM score; nothing saved.");
+    if(kind==MOD_MODULE) {
+        if(mod_publish(save,"mod",dest)) {
+            printf("Saved %s. Replay: signaldeck play %s\n",dest,dest);
+            mod_play_module(dest);
+        } else puts("Could not save a new TRACKnnn.MOD file.");
+    } else if(!mod_vgm(save)) puts("Not a complete VGM score; nothing saved.");
     else if(mod_publish(save,"vgm",dest)) {
         printf("Saved %s. Replay: signaldeck play %s\n",dest,dest);
         mod_play(dest);

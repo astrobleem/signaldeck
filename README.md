@@ -3,15 +3,29 @@
 Run `signaldeck` to open the text-mode music menu. It only shows browsing
 and bundled-song options that are installed. Online browsing, when installed,
 opens Modland through plain HTTP on your existing ELKS network. No WebNX or
-Nano-X is needed. Press **B** to browse; a number opens a folder or track,
-`/word` filters the current list, **N/P** page, and **B/Q** go back or quit.
-Choose a track and confirm to save it as `track001.vgm` (or the next free
-number) in the current directory. VGZ is unpacked on the machine. The player
-asks which installed sound hardware to use; Enter saves without playing.
-The PC speaker is a one-voice, tones-only fallback for supported single
-PSG scores. It drops the other voices and all noise.
-Run `signaldeck play track001.vgm` from the same directory to play it again.
-Not all archive chip formats have a player.
+Nano-X is needed. Press **B** to browse. With the MOD player installed,
+the browser opens Modland's ProTracker catalog; **V** switches to VGM and
+**M** switches back. A number opens a folder or track, `/word` filters the
+current list, **N/P** page, and **B/Q** go back or quit.
+
+Confirm a download, then choose **S** to play a compatible MOD on Sound
+Blaster, or Enter to keep it without playing. **P** in the main menu reopens
+saved `trackNNN.mod` or `trackNNN.vgm` files. The four-channel MOD player
+mixes the original samples live through ELKS `/dev/dsp` (8-bit mono, about
+11 kHz). No pre-rendering or WAV conversion. Install `sdmodplay` in `/bin`
+and use a Sound Blaster PCM-enabled ELKS kernel. A PicoGUS must be in
+Sound Blaster mode with matching port, IRQ and DMA settings.
+
+This first MOD player targets four-channel, 31-instrument ProTracker files
+up to 512 KiB, with individual samples below 64 KiB. It implements basic
+slides, arpeggio, vibrato, volume, tempo, jumps, loops and sample offsets;
+uncommon tracker effects such as sample mutation and filter control are
+not emulated. It plays for at most ten minutes; Ctrl+C stops playback.
+XM, S3M and other module formats are not supported.
+
+For VGM, VGZ unpacks on the machine and the deck offers only installed
+compatible playback modes. The PC speaker is a one-voice, tones-only
+fallback for supported single PSG scores that drops other voices and noise.
 
 An 80×25 keyboard player for real-mode ELKS. The PC-98 and Tandy
 screens show actual key/volume state sent to the selected chip, not a

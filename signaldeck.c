@@ -138,7 +138,7 @@ static int is_download(const char *id)
 {
     return strlen(id)==12 && !memcmp(id,"track",5) &&
            isdigit((unsigned char)id[5]) && isdigit((unsigned char)id[6]) &&
-           isdigit((unsigned char)id[7]) && !strcmp(id+8,".vgm");
+           isdigit((unsigned char)id[7]) && (!strcasecmp(id+8,".vgm") || !strcasecmp(id+8,".mod"));
 }
 
 static int play(const char *id)
@@ -182,7 +182,7 @@ int main(int argc,char **argv)
     }
     for (;;) {
         puts("\nSignalDeck");
-        if (online) puts("  B  Browse online tracks");
+        if (online) puts("  B  Browse online tracks\n  P  Play a saved track");
 #ifdef SD_CARD_FM
         if (card_fm) puts("  D  Yard Light (offline FM demo)");
 #endif
@@ -193,6 +193,11 @@ int main(int argc,char **argv)
         if (!read_line(input,sizeof(input))) return 0;
         switch (tolower((unsigned char)*input)) {
         case 'b': browse(); break;
+        case 'p':
+            printf("Saved track filename (Enter goes back): ");
+            if(!read_line(input,sizeof(input))) return 0;
+            if(*input) play(input);
+            break;
 #ifdef SD_CARD_FM
         case 'd':
             if (card_fm) run(ONLINE,"--play",CARD_FM,0);

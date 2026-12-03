@@ -23,14 +23,16 @@
 #endif
 #define MAX_FILE (512UL * 1024UL)
 #define O_BINARY 0
-#define MOD_ROOT "/pub/modules/Video%20Game%20Music/"
+#define VGM_ROOT "/pub/modules/Video%20Game%20Music/"
+#define MOD_ROOT "/pub/modules/Protracker/"
+static const char *root;
 #define MOD_URL 240
 #define MOD_HEADER_MAX 8192UL
 #define MOD_NO_LENGTH (~0UL)
-#define MOD_LIST_MAX (256UL * 1024UL)
+#define MOD_LIST_MAX (4UL * 1024UL * 1024UL)
 #define MOD_PER_PAGE 14
 
-enum mod_kind { MOD_SKIP, MOD_DIR, MOD_VGM, MOD_VGZ };
+enum mod_kind { MOD_SKIP, MOD_DIR, MOD_VGM, MOD_VGZ, MOD_MODULE };
 struct mod_item {
     char part[MOD_URL + 1];
     enum mod_kind kind;
@@ -78,6 +80,7 @@ static enum mod_kind mod_decode(const char *part, char *view)
     if (dir) return MOD_DIR;
     if (j >= 4 && !strcasecmp(view + j - 4, ".vgm")) return MOD_VGM;
     if (j >= 4 && !strcasecmp(view + j - 4, ".vgz")) return MOD_VGZ;
+    if (j >= 4 && !strcasecmp(view + j - 4, ".mod")) return MOD_MODULE;
     return MOD_SKIP;
 }
 
@@ -211,7 +214,7 @@ static int mod_contains(const char *name, const char *search)
 static void mod_back(char *url)
 {
     char *slash;
-    if (strlen(url) <= sizeof(MOD_ROOT) - 1) return;
+    if (strlen(url) <= strlen(root)) return;
     url[strlen(url) - 1] = 0;
     slash = strrchr(url, '/');
     slash[1] = 0;
@@ -225,14 +228,15 @@ static unsigned mod_page(FILE *in, const char *url, const char *filter,
     unsigned seen = 0, printed = 0, start = page * MOD_PER_PAGE;
     *more = 0;
     rewind(in);
-    printf("\nModland / %.62s\n", url + sizeof(MOD_ROOT) - 1);
+    printf("\nModland %s / %.56s\n", strcmp(root,MOD_ROOT)?"VGM":"ProTracker", url + strlen(root));
     if (*filter) printf("Filter: %.60s\n", filter);
     while (mod_next(in, &item, view)) {
         const char *label;
         if (!mod_contains(view, filter)) continue;
         if (seen++ < start) continue;
         if (printed == MOD_PER_PAGE) { *more = 1; break; }
-        label = item.kind == MOD_DIR ? "/" : item.kind == MOD_VGZ ? " [VGZ]" : " [VGM]";
+        label = item.kind == MOD_DIR ? "/" : item.kind == MOD_VGZ ? " [VGZ]" :
+                item.kind == MOD_MODULE ? " [MOD]" : " [VGM]";
         mod_items[printed++] = item;
         printf(" %2u  %.60s%s\n", printed, view, label);
     }
@@ -242,7 +246,7 @@ static unsigned mod_page(FILE *in, const char *url, const char *filter,
 
 int main(int argc, char **argv)
 {
-    char url[MOD_URL + 1] = MOD_ROOT, selected[MOD_URL + 1];
+    char url[MOD_URL + 1], selected[MOD_URL + 1];
     char tmp[13], line[64], filter[63], *end;
     int quit = 0, more, newdir;
     unsigned page, shown;
@@ -251,6 +255,7 @@ int main(int argc, char **argv)
 
     setvbuf(stdin, 0, _IONBF, 0);
     if (argc==3 && !strcmp(argv[1],"--play")) {
+        if (is_module(argv[2])) {mod_play_module(argv[2]);return 0;}
         if (!mod_vgm(argv[2])) {
             puts("Not a complete VGM score.");
             return 1;
@@ -259,9 +264,11 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc!=1) return 1;
+    root=access("/bin/sdmodplay",X_OK)==0?MOD_ROOT:VGM_ROOT;
+    strcpy(url,root);
     while (!quit) {
         if (mod_http(url, tmp, MOD_LIST_MAX)) {
-            if (!strcmp(url, MOD_ROOT)) return 1;
+            if (!strcmp(url, root)) return 1;
             mod_back(url);
             continue;
         }
@@ -272,13 +279,17 @@ int main(int argc, char **argv)
         newdir = 0;
         while (!quit && !newdir) {
             shown = mod_page(listing, url, filter, page, &more);
-            printf("Number, /filter, B back, Q quit%s%s: ",
+            printf("Number, /filter, M MOD, V VGM, B back, Q quit%s%s: ",
                    more ? ", N next" : "", page ? ", P previous" : "");
             if (!mod_line(line, sizeof(line)) || !strcasecmp(line, "q"))
                 quit = 1;
             else if (!strcasecmp(line, "b")) {
-                if (!strcmp(url, MOD_ROOT)) quit = 1;
+                if (!strcmp(url, root)) quit = 1;
                 else { mod_back(url); newdir = 1; }
+            } else if (!strcasecmp(line,"m") || !strcasecmp(line,"v")) {
+                root=tolower((unsigned char)line[0])=='m'?MOD_ROOT:VGM_ROOT;
+                strcpy(url,root);
+                newdir=1;
             } else if (!strcasecmp(line, "n") && more)
                 ++page;
             else if (!strcasecmp(line, "p") && page)
