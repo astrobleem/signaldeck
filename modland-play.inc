@@ -126,6 +126,10 @@ static void mod_download(const char *url, enum mod_kind kind)
     int unpacked=0;
     printf("Download this track? (y/N) ");
     if(!mod_line(answer,sizeof(answer)) || strcasecmp(answer,"y")) return;
+    if(kind==MOD_VGZ && access("/bin/sdunvgz",X_OK)!=0) {
+        puts("VGZ unpacker is not installed (/bin/sdunvgz); download skipped.");
+        return;
+    }
     if(mod_http(url,tmp,MAX_FILE)) return;
     if(kind==MOD_VGZ) {
         save=plain;
