@@ -1,0 +1,390 @@
+/* Four-channel ProTracker mixer for ELKS. Streams sample windows from the MOD
+ * and generates unsigned mono PCM in real time; no intermediate audio file. */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
+#ifndef SD_MOD_HOST_TEST
+#include <sys/audio.h>
+#include <sys/ioctl.h>
+#endif
+
+#define RATE 11025
+#define CACHE 1024
+#define BLOCK 4096
+#define PERIOD_MIN 108
+#define PERIOD_MAX 907
+#define FILE_MAX (512UL * 1024UL)
+#define TIME_MAX 600UL
+
+struct sample {
+    long offset;
+    unsigned length, start, end;
+    int tune, volume;
+};
+
+struct voice {
+    unsigned pos, base, target, step, fraction;
+    unsigned cache_start, cache_count;
+    int sample, playing, volume, effect, arg, porta, vib, phase;
+    int pending, delayed, delay;
+    unsigned looprow, loopcount;
+    signed char cache[CACHE];
+};
+
+static struct sample samples[32];
+static struct voice voices[4];
+static unsigned char header[1084], pattern[1024], out[BLOCK];
+static unsigned char orderlist[128];
+static unsigned songlen, order, row, speed=6, tempo=125, rate=RATE;
+static unsigned jump, nextrow, pattern_delay;
+static int loaded=-1, fd, failed;
+static volatile unsigned char stopped;
+
+static unsigned word(const unsigned char *p)
+{
+    return ((unsigned)p[0]<<8) | p[1];
+}
+
+static int at(long where, void *dest, unsigned bytes)
+{
+    unsigned char *p=dest;
+    int n;
+    if (lseek(fd,where,SEEK_SET)!=where) return 0;
+    while (bytes && !stopped) {
+        n=read(fd,p,bytes);
+        if (n<0 && errno==EINTR) continue;
+        if (n<=0) return 0;
+        p+=n;
+        bytes-=(unsigned)n;
+    }
+    return !bytes;
+}
+
+static int instrument(const unsigned char *p)
+{
+    return (p[0]&0xf0) | (p[2]>>4);
+}
+
+static unsigned period(const unsigned char *p)
+{
+    return ((p[0]&15)<<8)|p[1];
+}
+
+static int song(void)
+{
+    unsigned i,j,n=0,w,p;
+    unsigned long pos,total,length,start,end;
+    long size=lseek(fd,0L,SEEK_END);
+    if(size<2108L || (unsigned long)size>FILE_MAX || !at(0L,header,sizeof(header)))
+        return 0;
+    if(memcmp(header+1080,"M.K.",4) && memcmp(header+1080,"M!K!",4) &&
+       memcmp(header+1080,"4CHN",4) && memcmp(header+1080,"FLT4",4))
+        return 0;
+    songlen=header[950];
+    if(!songlen || songlen>128) return 0;
+    for(i=0;i<songlen;++i) {
+        orderlist[i]=header[952+i];
+        if(orderlist[i]>=128) return 0;
+        if(orderlist[i]>=n) n=orderlist[i]+1;
+    }
+    pos=1084UL+1024UL*n;
+    total=(unsigned long)size;
+    if(pos>total) return 0;
+    for(i=1;i<32;++i) {
+        const unsigned char *s=header+20+(i-1)*30;
+        length=(unsigned long)word(s+22)*2;
+        start=(unsigned long)word(s+26)*2;
+        w=word(s+28);
+        end=start+(unsigned long)w*2;
+        if(length>65534UL || length>total-pos || (s[24]&0xf0) || s[25]>64) return 0;
+        if(w>1 && (start>=length || end>length)) return 0;
+        samples[i].offset=(long)pos;
+        samples[i].length=(unsigned)length;
+        samples[i].start=(w>1)?(unsigned)start:0;
+        samples[i].end=(w>1)?(unsigned)end:0;
+        samples[i].tune=s[24]<8?s[24]:(int)s[24]-16;
+        samples[i].volume=s[25];
+        pos+=length;
+    }
+    /* Validate pattern data before opening a device. Length, note, and
+     * control flow are bounded even when a downloaded score is malformed. */
+    for(i=0;i<n;++i) {
+        if(!at(1084L+1024L*i,pattern,sizeof(pattern))) return 0;
+        for(j=0;j<1024;j+=4) {
+            const unsigned char *event=pattern+j;
+            p=period(event);
+            if(instrument(event)>31 || (p && (p<PERIOD_MIN || p>PERIOD_MAX))) return 0;
+            if((event[2]&15)==13 && ((event[3]&15)>9 || event[3]>>4>6 ||
+                (event[3]>>4)*10+(event[3]&15)>=64)) return 0;
+        }
+    }
+    return pos==total;
+}
+
+static int between(int n,int lo,int hi)
+{
+    return n<lo?lo:n>hi?hi:n;
+}
+
+static void note(struct voice *v,int p,unsigned offset)
+{
+    if (!p) return;
+    v->base=v->target=(unsigned)p;
+    v->playing=v->sample;
+    v->pos=offset;
+    v->phase=v->fraction=0;
+    v->cache_count=0;
+}
+
+/* Frequency numerator is the PAL clock / 2. Calculate increments once per
+ * tracker tick. Mixing on the 16-bit build then needs no long divide. */
+static void pitch(struct voice *v,int p)
+{
+    static const unsigned short tune[16]={
+        3867,3895,3923,3952,3980,4008,4037,4067,
+        4096,4126,4156,4186,4216,4247,4277,4308
+    };
+    unsigned long n;
+    int j=v->playing?samples[v->playing].tune:0;
+    p=between(p,PERIOD_MIN,PERIOD_MAX);
+    n=(3546895UL*256UL/rate)/(unsigned)p;
+    v->step=(unsigned)(n*tune[j+8]/4096UL);
+}
+
+static void volume_slide(struct voice *v)
+{
+    int a=v->arg>>4;
+    v->volume=between(v->volume+(a?a:-(v->arg&15)),0,64);
+}
+
+static void first(void)
+{
+    unsigned i, n=orderlist[order];
+    jump=order;
+    nextrow=row+1;
+    pattern_delay=0;
+    if(nextrow==64){jump=order+1;nextrow=0;}
+    if(loaded!=(int)n) {
+        if(!at(1084L+1024L*n,pattern,sizeof(pattern))) {failed=1;return;}
+        loaded=(int)n;
+    }
+    for(i=0;i<4;++i) {
+        const unsigned char *p=pattern+row*16+i*4;
+        struct voice *v=&voices[i];
+        int inst=instrument(p), per=(int)period(p), arg=p[3], lo=arg&15;
+        int fx=p[2]&15, ext=fx==14?arg>>4:-1;
+        if(inst) {v->sample=inst;v->volume=samples[inst].volume;}
+        v->effect=fx;v->arg=arg;v->delay=0;
+        if(fx==3 && arg) v->porta=arg;
+        if(fx==4) {
+            if(arg&0xf0) v->vib=(v->vib&15)|(arg&0xf0);
+            if(lo) v->vib=(v->vib&0xf0)|lo;
+        }
+        if(per) {
+            if((fx==3 || fx==5) && v->playing) v->target=(unsigned)per;
+            else if(ext==13 && lo) {v->delay=lo;v->delayed=per;}
+            else {
+                if(fx==9 && arg) v->pending=arg;
+                note(v,per,fx==9?(unsigned)v->pending<<8:0);
+            }
+        }
+        if(fx==11) {jump=(unsigned)arg;nextrow=0;}
+        if(fx==12) v->volume=between(arg,0,64);
+        if(fx==13) {if(jump==order) jump=order+1;nextrow=(unsigned)((arg>>4)*10+lo);}
+        if(fx==15 && arg) {
+            if(arg<32) speed=(unsigned)arg; else tempo=(unsigned)arg;
+        }
+        if(ext==1 && v->base) v->base=(unsigned)between((int)v->base-lo,PERIOD_MIN,PERIOD_MAX);
+        if(ext==2 && v->base) v->base=(unsigned)between((int)v->base+lo,PERIOD_MIN,PERIOD_MAX);
+        if(ext==6) {
+            if(!lo) v->looprow=row;
+            else {
+                if(!v->loopcount) v->loopcount=(unsigned)lo+1;
+                if(--v->loopcount) {jump=order;nextrow=v->looprow;}
+            }
+        }
+        if(ext==10) v->volume=between(v->volume+lo,0,64);
+        if(ext==11) v->volume=between(v->volume-lo,0,64);
+        if(ext==12 && !lo) v->volume=0;
+        if(ext==14) pattern_delay=(unsigned)lo;
+    }
+}
+
+static void effects(unsigned tick)
+{
+    static const signed char sine[32]={
+        0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,
+        0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25
+    };
+    static const unsigned char chord[16]={
+        128,121,114,108,102,96,91,85,81,76,72,68,64,60,57,54
+    };
+    unsigned i;
+    for(i=0;i<4;++i) {
+        struct voice *v=&voices[i];
+        int fx=v->effect, a=v->arg, p;
+        if(v->delay && tick==(unsigned)v->delay) note(v,v->delayed,0);
+        p=(int)v->base;
+        if(!p) continue;
+        if(tick) {
+            if(fx==1) v->base=(unsigned)between(p-a,PERIOD_MIN,PERIOD_MAX);
+            if(fx==2) v->base=(unsigned)between(p+a,PERIOD_MIN,PERIOD_MAX);
+            if((fx==3 || fx==5) && p!=(int)v->target) {
+                int target=(int)v->target;
+                v->base=(unsigned)(p<target?between(p+v->porta,p,target):
+                                  between(p-v->porta,target,p));
+            }
+            if(fx==5 || fx==6 || fx==10) volume_slide(v);
+            if(fx==14 && a>>4==12 && tick==(unsigned)(a&15)) v->volume=0;
+            if(fx==14 && a>>4==9 && (a&15) && !(tick%(unsigned)(a&15)))
+                note(v,(int)v->base,0);
+        }
+        p=(int)v->base;
+        if(!fx && a && tick%3)
+            p=(int)((unsigned long)p*chord[tick%3==1?a>>4:a&15]>>7);
+        if(fx==4 || fx==6) {
+            p+=sine[v->phase]*(v->vib&15)/64;
+            if(tick) v->phase=(v->phase+(v->vib>>4))&31;
+        }
+        pitch(v,p);
+    }
+}
+
+static int refill(struct voice *v,const struct sample *s)
+{
+    unsigned n;
+    v->cache_start=v->pos&~(CACHE-1);
+    n=s->length-v->cache_start;
+    if(n>CACHE) n=CACHE;
+    if(!at(s->offset+v->cache_start,v->cache,n)) {failed=1;return 0;}
+    v->cache_count=n;
+    return 1;
+}
+
+static unsigned char mix(void)
+{
+    unsigned i, advance;
+    int a=0;
+    for(i=0;i<4;++i) {
+        struct voice *v=&voices[i];
+        const struct sample *s=&samples[v->playing];
+        unsigned limit=s->end?s->end:s->length;
+        if(!v->playing) continue;
+        if(v->pos>=limit) {v->playing=0;continue;}
+        if(v->volume) {
+            if((unsigned)(v->pos-v->cache_start)>=v->cache_count && !refill(v,s))
+                return 128;
+            a+=v->cache[v->pos-v->cache_start]*v->volume;
+        }
+        advance=v->fraction+v->step;
+        v->fraction=advance&255;
+        advance>>=8;
+        if(advance>=limit-v->pos) {
+            if(!s->end) {v->playing=0;continue;}
+            v->pos=s->start+(advance-(limit-v->pos))%(s->end-s->start);
+        } else v->pos+=advance;
+    }
+    return (unsigned char)(128+(a>>8));
+}
+
+static int stream(int dst,unsigned block)
+{
+    unsigned tick,d,used=0,remain;
+    unsigned long count=0, frac=0, us;
+    int n;
+    while(order<songlen && !stopped && !failed && count<(unsigned long)rate*TIME_MAX) {
+        first();
+        for(d=0;d<=pattern_delay && !stopped && !failed;++d)
+            for(tick=0;tick<speed && !stopped && !failed;++tick) {
+                effects(tick);
+                us=((unsigned long)rate*5*256)/(2U*tempo)+frac;
+                remain=(unsigned)(us>>8);frac=us&255;
+                for(;remain && !stopped && !failed;--remain) {
+                    out[used++]=mix();
+                    ++count;
+                    if(used==block) {
+                        n=write(dst,out,used);
+                        if(n!=(int)used) return 0;
+                        used=0;
+                    }
+                }
+            }
+        if(jump!=order) {
+            unsigned i;
+            for(i=0;i<4;++i) voices[i].loopcount=voices[i].looprow=0;
+        }
+        order=jump;row=nextrow;
+    }
+    if (stopped || failed) return 0;
+    if (used) {
+        memset(out+used,128,block-used);
+        if(write(dst,out,block)!=(int)block) return 0;
+    }
+    return 1;
+}
+
+static void stop(int sig)
+{
+    (void)sig;
+    stopped=1;
+}
+
+int main(int argc,char **argv)
+{
+    unsigned block=BLOCK;
+    int dst=1, ok, check=argc==3 && !strcmp(argv[1],"--check");
+#ifndef SD_MOD_HOST_TEST
+    int32_t mode;
+    struct audio_errinfo stats;
+#endif
+    if(argc!=3 || (!check && strcmp(argv[1],"--sb"))) return 2;
+    fd=open(argv[2],O_RDONLY);
+    if(fd<0 || !song()) {
+        fprintf(stderr,"Not a supported four-channel ProTracker MOD (invalid or too large).\n");
+        if(fd>=0) close(fd);
+        return 1;
+    }
+    if(check) {close(fd);return 0;}
+    signal(SIGINT,stop);signal(SIGTERM,stop);
+#ifndef SD_MOD_HOST_TEST
+    dst=open("/dev/dsp",O_WRONLY);
+    if(dst<0) {close(fd);perror("Cannot open Sound Blaster /dev/dsp");return 1;}
+    mode=DSP_FMT_U8;
+    if(ioctl(dst,SNDCTL_DSP_SETFMT,&mode)<0 || mode!=DSP_FMT_U8) goto bad;
+    mode=1;
+    if(ioctl(dst,SNDCTL_DSP_CHANNELS,&mode)<0 || mode!=1) goto bad;
+    mode=RATE;
+    if(ioctl(dst,SNDCTL_DSP_SPEED,&mode)<0 || mode<10000 || mode>12000) goto bad;
+    rate=(unsigned)mode;
+    /* ELKS pads short writes on auto-init DMA. A full hardware block
+     * preserves tempo and avoids silent gaps between generated buffers. */
+    mode=0;
+    if(ioctl(dst,SNDCTL_DSP_GETBLKSIZE,&mode)<0 || mode<1 || mode>BLOCK) goto bad;
+    block=(unsigned)mode;
+    printf("Playing four-channel MOD through Sound Blaster (%u Hz mono). Ctrl+C stops.\n",rate);
+    fflush(stdout);
+#endif
+    ok=stream(dst,block);
+#ifndef SD_MOD_HOST_TEST
+    if(ok) ok=ioctl(dst,SNDCTL_DSP_SYNC,0)>=0;
+    if(ok && ioctl(dst,SNDCTL_DSP_GETERROR,&stats)==0 && stats.play_underruns) {
+        fprintf(stderr,"Sound Blaster ran out of audio while mixing.\n");
+        ok=0;
+    }
+    if(!ok) ioctl(dst,SNDCTL_DSP_RESET,0);
+    close(dst);
+#endif
+    close(fd);
+    if(!ok && !stopped) fputs("MOD playback did not complete.\n",stderr);
+    return (!ok && !stopped);
+#ifndef SD_MOD_HOST_TEST
+bad:
+    fprintf(stderr,"Sound Blaster PCM setup failed.\n");
+    close(dst);close(fd);return 1;
+#endif
+}

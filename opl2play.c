@@ -1,26 +1,34 @@
-/* One-shot melodic VGM player for an idle AdLib-compatible OPL2 on
+/* One-shot VGM player for an idle AdLib-compatible OPL2 on
  * real-mode IBM PC ELKS. Fully validate before touching the I/O ports.
- * One physical chip, no timers/CSM/rhythm/OPL3, PCM, or loop replay.
+ * One physical chip; no timers/CSM, OPL3, PCM, or loop replay.
  */
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
 #define FM_ADDR 0x388
 #define FM_DATA 0x389
-#define MAX_FILE 8192U
+#define MAX_FILE (512UL * 1024UL)
+#define MAX_HEADER 4096UL
 #define MAX_SAMPLES (120UL * 44100UL)
 
-static unsigned char image[MAX_FILE + 1];
+static unsigned char header[0x54];
+static unsigned char window[512];
+static unsigned int buffered, cursor;
+static int input;
+static unsigned long position, limit;
 static volatile unsigned char stopped;
 static unsigned int touched;
 static unsigned char last_b[9];
 static struct timeval start;
-static unsigned int loop_pos;
+static unsigned long loop_pos;
+static unsigned char rhythm_written, note_select_written, wave_select_written;
 
 static void on_signal(int sig)
 {
@@ -28,12 +36,51 @@ static void on_signal(int sig)
     stopped = 1;
 }
 
-static unsigned long le32(unsigned int p)
+static unsigned long le32(const unsigned char *p)
 {
-    return (unsigned long)image[p] |
-           ((unsigned long)image[p+1] << 8) |
-           ((unsigned long)image[p+2] << 16) |
-           ((unsigned long)image[p+3] << 24);
+    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
+           ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+static int seek_stream(unsigned long p, unsigned long end)
+{
+    if (p > end || lseek(input, (off_t)p, SEEK_SET) != (off_t)p)
+        return -1;
+    position = p;
+    limit = end;
+    buffered = cursor = 0;
+    return 0;
+}
+
+static int getbyte(void)
+{
+    if (position >= limit)
+        return -1;
+    if (cursor == buffered) {
+        unsigned long remaining = limit - position;
+        unsigned int size = remaining > sizeof(window) ? sizeof(window) : remaining;
+        int n;
+        do {
+            n = read(input, window, size);
+        } while (n < 0 && errno == EINTR && !stopped);
+        if (n <= 0)
+            return -1;
+        cursor = 0;
+        buffered = n;
+    }
+    ++position;
+    return window[cursor++];
+}
+
+static int getbytes(unsigned char *dest, unsigned int n)
+{
+    while (n--) {
+        int c = getbyte();
+        if (c < 0)
+            return -1;
+        *dest++ = (unsigned char)c;
+    }
+    return 0;
 }
 
 static unsigned char status(void)
@@ -80,6 +127,10 @@ static int fm_reg(unsigned char r, unsigned char v, int *ch)
     *ch = -1;
     if (r == 0x01)                     /* waveform enable only */
         return v == 0 || v == 0x20;
+    if (r == 0x08)                     /* note select, never CSM */
+        return v == 0 || v == 0x40;
+    if (r == 0xbd)                     /* rhythm and AM/vibrato depth */
+        return 1;
     if (r >= 0xa0 && r <= 0xa8)
         *ch = r - 0xa0;
     else if (r >= 0xb0 && r <= 0xb8 && v <= 0x3f)
@@ -92,20 +143,20 @@ static int fm_reg(unsigned char r, unsigned char v, int *ch)
     return *ch >= 0;
 }
 
-static int single_chip(unsigned int first)
+static int single_chip(unsigned long first)
 {
     /* Accept only the musical clock declared for YM3812. This bounded
      * subset refuses other clocks, chip overrides, and nonzero extension
      * fields rather than guessing which later header fields are safe. */
     unsigned int j;
     for (j = 0x0c; j < 0x14; ++j)
-        if (image[j])
+        if (header[j])
             return 0;
     for (j = 0x28; j < 0x50; ++j)
-        if ((j < 0x34 || j >= 0x38) && image[j])
+        if ((j < 0x34 || j >= 0x38) && header[j])
             return 0;
-    for (j = 0x54; j < first; ++j)
-        if (image[j])
+    while (position < first)
+        if (getbyte() != 0)
             return 0;
     return 1;
 }
@@ -138,29 +189,28 @@ static int until(unsigned long samples)
     return -1;
 }
 
-static int walk(unsigned int p, unsigned int end, int play)
+static int walk(unsigned long p, unsigned long end, int play)
 {
     unsigned long samples = 0;
     unsigned int wait;
-    unsigned char cmd, r, v;
-    int writes = 0, ch;
+    int cmd, r, v, writes = 0, ch;
     int loop_seen = !loop_pos;
 
-    while (p < end && !stopped) {
-        if (p == loop_pos)
+    if (seek_stream(p, end))
+        return -1;
+    while (position < end && !stopped) {
+        if (position == loop_pos)
             loop_seen = 1;
-        cmd = image[p++];
+        cmd = getbyte();
         if (cmd == 0x66)
-            return (p == end && writes && samples && loop_seen) ? 0 : -1;
+            return (position == end && writes && samples && loop_seen) ? 0 : -1;
         if (cmd == 0x5a) {
-            if (end - p < 2)
-                return -1;
-            r = image[p++];
-            v = image[p++];
-            if (!fm_reg(r, v, &ch))
+            r = getbyte();
+            v = getbyte();
+            if (r < 0 || v < 0 || !fm_reg(r, v, &ch))
                 return -1;
             if (ch >= 0)
-                ++writes;
+                writes = 1;
             if (play) {
                 if (until(samples))
                     return -1;
@@ -168,16 +218,24 @@ static int walk(unsigned int p, unsigned int end, int play)
                     touched |= 1U << ch;
                     if (r >= 0xb0 && r <= 0xb8)
                         last_b[ch] = v;
-                }
+                } else if (r == 0xbd) {
+                    rhythm_written = 1;
+                    if (v & 0x20)
+                        touched |= 7U << 6;
+                } else if (r == 0x08)
+                    note_select_written = 1;
+                else if (r == 0x01)
+                    wave_select_written = 1;
                 put(r, v);
             }
             continue;
         }
         if (cmd == 0x61) {
-            if (end - p < 2)
+            r = getbyte();
+            v = getbyte();
+            if (r < 0 || v < 0)
                 return -1;
-            wait = image[p] | ((unsigned int)image[p+1] << 8);
-            p += 2;
+            wait = (unsigned int)r | ((unsigned int)v << 8);
         } else if (cmd == 0x62)
             wait = 735;
         else if (cmd == 0x63)
@@ -198,6 +256,8 @@ static int walk(unsigned int p, unsigned int end, int play)
 static void cleanup(void)
 {
     unsigned int ch, op;
+    if (rhythm_written)
+        put(0xbd, 0);
     for (ch = 0; ch < 9; ++ch)
         if (touched & (1U << ch))
             put(0xb0 + ch, last_b[ch] & 0x1f);
@@ -210,14 +270,20 @@ static void cleanup(void)
             put(0x80 + op, 0x0f);
         }
     }
+    if (note_select_written)
+        put(0x08, 0);
+    if (wave_select_written)
+        put(0x01, 0);
 }
 
 int main(int argc, char **argv)
 {
-    unsigned int n = 0, first, end;
+    unsigned long n, first, end;
+    unsigned char tag[12];
+    struct stat st;
     unsigned long version, offset, gd3, loop;
     struct utsname os;
-    int fd, got, result, check;
+    int result, check;
 
     check = argc == 3 && !strcmp(argv[1], "--check");
     if (!check && (argc != 3 || strcmp(argv[1], "--adlib-388"))) {
@@ -225,48 +291,50 @@ int main(int argc, char **argv)
               stderr);
         return 2;
     }
-    fd = open(argv[2], O_RDONLY);
-    if (fd < 0) {
+    input = open(argv[2], O_RDONLY);
+    if (input < 0) {
         perror(argv[2]);
         return 1;
     }
-    do {
-        got = read(fd, image + n, sizeof(image) - n);
-        if (got > 0)
-            n += got;
-    } while (got > 0 && n <= MAX_FILE);
-    close(fd);
-    if (got || n < 0x55 || memcmp(image, "Vgm ", 4) || le32(4) != n - 4)
+    if (fstat(input, &st) || !S_ISREG(st.st_mode) ||
+        st.st_size < 0x55L || st.st_size > (long)MAX_FILE)
         goto invalid;
-    version = le32(8);
-    offset = le32(0x34);
-    gd3 = le32(0x14);
-    loop = le32(0x1c);
+    n = st.st_size;
+    if (seek_stream(0, n) || getbytes(header, sizeof(header)) ||
+        memcmp(header, "Vgm ", 4) || le32(header + 4) != n - 4)
+        goto invalid;
+    version = le32(header + 8);
+    offset = le32(header + 0x34);
+    gd3 = le32(header + 0x14);
+    loop = le32(header + 0x1c);
     if (version < 0x151 || version > 0x171 ||
         offset < 0x20 || offset >= n - 0x34 ||
-        le32(0x50) != 3579545UL)
+        offset > MAX_HEADER - 0x34 || le32(header + 0x50) != 3579545UL)
         goto invalid;
-    first = (unsigned int)offset + 0x34;
+    first = offset + 0x34;
     if (!single_chip(first))
         goto invalid;
     end = n;
     if (gd3) {
         if (gd3 < first - 0x14 || gd3 > n - 0x20)
             goto invalid;
-        end = (unsigned int)gd3 + 0x14;
-        if (memcmp(image + end, "Gd3 ", 4) || le32(end + 8) != n - end - 12)
+        end = gd3 + 0x14;
+        if (seek_stream(end, n) || getbytes(tag, sizeof(tag)) ||
+            memcmp(tag, "Gd3 ", 4) || le32(tag + 8) != n - end - sizeof(tag))
             goto invalid;
     }
     if (loop) {
         if (loop < first - 0x1c || loop >= end - 0x1c)
             goto invalid;
-        loop_pos = (unsigned int)loop + 0x1c;
+        loop_pos = loop + 0x1c;
     }
     if (walk(first, end, 0))
         goto invalid;
 
-    if (check)
+    if (check) {
+        close(input);
         return 0;
+    }
 
     if (signal(SIGINT, on_signal) == SIG_ERR ||
         signal(SIGTERM, on_signal) == SIG_ERR)
@@ -287,6 +355,7 @@ int main(int argc, char **argv)
     if (gettimeofday(&start, 0))
         return 1;
     result = walk(first, end, 1);
+    close(input);
     cleanup();
     if (result) {
         fputs("Playback did not complete; channels muted\n", stderr);
@@ -295,7 +364,8 @@ int main(int argc, char **argv)
     puts("Playback complete; channels muted");
     return 0;
 invalid:
-    fputs("Unsupported VGM (raw melodic single YM3812, 3.579545 MHz, max 8KiB)\n",
+    close(input);
+    fputs("Unsupported VGM (raw single YM3812, 3.579545 MHz, max 512 KiB and 120 s)\n",
           stderr);
     return 2;
 }
