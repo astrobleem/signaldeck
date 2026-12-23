@@ -28,4 +28,30 @@ grep -q 'Call Me (Blondie)' "$t/menu"
 (cd "$t"; touch track001.vgm; ./signaldeck play track001.vgm)
 printf 'online:\nplay|callme\nonline:--play track001.vgm\n' >"$t/want"
 cmp "$t/want" "$LOG"
-echo 'SignalDeck front-door tests PASS'
+"$t/signaldeck" --help >"$t/help"
+grep -Fq 'Usage: signaldeck' "$t/help"
+grep -Fq 'SignalDeck selects its installed playback helpers for you.' "$t/help"
+
+# The already-published EPT recipe must keep dispatching to its old
+# helper names, and the new profile must work without those helpers.
+for profile in EPT_83 EPT_NAMES; do
+    case "$profile" in
+        EPT_83) browser=sdmland ;;
+        EPT_NAMES) browser=modbrows ;;
+    esac
+    mkdir "$t/$profile"
+    cc -Wall -Wextra -Werror -D"SD_$profile" \
+        -DSD_BIN="\"$t/$profile/\"" -DSD_MUSIC="\"$t/music/\"" \
+        signaldeck.c -o "$t/sigdeck"
+    cp "$t/bin/sdmodland" "$t/$profile/$browser"
+    chmod +x "$t/$profile/$browser"
+    "$t/sigdeck" --help >"$t/help"
+    grep -Fq 'Usage: sigdeck' "$t/help"
+    : >"$LOG"
+    printf 'b\nq\n' | "$t/sigdeck" >"$t/menu"
+    grep -q 'Browse online' "$t/menu"
+    (cd "$t"; ./sigdeck play track001.vgm)
+    printf 'online:\nonline:--play track001.vgm\n' >"$t/want"
+    cmp "$t/want" "$LOG"
+done
+echo 'SignalDeck front-door tests PASS (manual, legacy and descriptive names)'

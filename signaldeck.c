@@ -9,9 +9,10 @@
 #include <sys/wait.h>
 
 #include "sd-paths.h"
+#include "sd-help.h"
 
 #define ONLINE SD_BIN SD_BROWSER_CMD
-#define PLAYER SD_BIN "elksvgm"
+#define PLAYER SD_BIN SD_VGM_CMD
 #define LOCAL SD_BIN "decklocal"
 #define CATALOG SD_MUSIC "local.tsv"
 #ifdef SD_CARD_FM
@@ -139,10 +140,21 @@ static int play(const char *id)
 int main(int argc,char **argv)
 {
     char input[80];
-    int local=yes_file(LOCAL,1) && catalog("",0,0);
-    int online=yes_file(ONLINE,1);
+    int local, online;
 #ifdef SD_CARD_FM
-    int card_fm=online && yes_file(CARD_FM,0) && yes_file(SD_BIN "opl2play",1);
+    int card_fm;
+#endif
+    if (sd_show_help(argc, argv,
+        "SignalDeck: Browse Modland and play compatible MOD or VGM tracks.\n"
+        "Usage: " SD_MENU_CMD " [browse | play TRACK | library | find WORD]\n"
+        "Start with no arguments for the menu: B browse, P play a saved track.\n"
+        "L lists and F searches the optional bundled song library; Q quits.\n"
+        "SignalDeck selects its installed playback helpers for you.\n"))
+        return 0;
+    local=yes_file(LOCAL,1) && catalog("",0,0);
+    online=yes_file(ONLINE,1);
+#ifdef SD_CARD_FM
+    card_fm=online && yes_file(CARD_FM,0) && yes_file(SD_BIN SD_OPL_CMD,1);
 #endif
     if(argc>1) {
         if (!strcmp(argv[1],"browse")) return browse();

@@ -4,6 +4,7 @@
 #define MAX_FILE (512UL * 1024UL)
 #define MAX_SAMPLES (600UL * 44100UL)
 #include "sd-paths.h"
+#include "sd-help.h"
 #include "stream.inc"
 #define FADE_PSG
 #include "fade.inc"
@@ -88,6 +89,11 @@ static void cleanup(void)
             psg_write(0x9f + (ch << 5));
 }
 
+static const char usage_text[] =
+    "Stream a compatible SN76489 PSG VGM on an idle Tandy 1000 EX.\n"
+    "Usage: " SD_TANDY_CMD " --tandy-ex|--check [--loops N] FILE.VGM\n"
+    "--check validates the file without touching sound hardware.\n";
+
 int main(int argc, char **argv)
 {
     struct utsname os;
@@ -95,11 +101,13 @@ int main(int argc, char **argv)
     unsigned int i, hdr;
     int fd, result, check, a, n;
     const char *path;
+    if (sd_show_help(argc, argv, usage_text))
+        return 0;
     check = argc > 1 && !strcmp(argv[1], "--check");
     n = loops_arg(argc, argv, 2);
     a = 2 + (n > 0 ? n : 0);
     if (n < 0 || argc != a + 1 || (!check && strcmp(argv[1], "--tandy-ex"))) {
-        fputs("Usage: " SD_TANDY_CMD " --tandy-ex|--check [--loops N] FILE.VGM (idle Tandy 1000 EX PSG)\n", stderr);
+        fputs(usage_text, stderr);
         return 2;
     }
     path = argv[a];

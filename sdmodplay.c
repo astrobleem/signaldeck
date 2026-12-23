@@ -8,6 +8,8 @@
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include "sd-paths.h"
+#include "sd-help.h"
 #ifndef SD_MOD_HOST_TEST
 #include <sys/audio.h>
 #include <sys/ioctl.h>
@@ -399,6 +401,12 @@ int main(int argc,char **argv)
     int32_t mode;
     struct audio_errinfo stats;
 #endif
+    if (sd_show_help(argc, argv,
+        "Play or validate a four-channel ProTracker MOD (up to 512 KiB).\n"
+        "Usage: " SD_MODULE_CMD " --sb FILE.MOD | --check FILE.MOD\n"
+        "--sb mixes live through the ELKS Sound Blaster PCM driver (/dev/dsp).\n"
+        "--check validates the track without touching sound hardware.\n"))
+        return 0;
     if(argc!=3 || (!check && strcmp(argv[1],"--sb"))) return 2;
     fd=open(argv[2],O_RDONLY);
     if(fd<0 || !song()) {

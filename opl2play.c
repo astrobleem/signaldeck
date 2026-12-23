@@ -12,6 +12,9 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include "sd-paths.h"
+#include "sd-help.h"
+
 #define FM_ADDR 0x388
 #define FM_DATA 0x389
 #define MAX_FILE (512UL * 1024UL)
@@ -276,6 +279,11 @@ static void cleanup(void)
         put(0x01, 0);
 }
 
+static const char usage_text[] =
+    "Play a single-chip YM3812 VGM on idle AdLib-compatible OPL2 hardware.\n"
+    "Usage: " SD_OPL_CMD " --adlib-388 FILE.VGM | --check FILE.VGM\n"
+    "--check validates the file without touching sound hardware.\n";
+
 int main(int argc, char **argv)
 {
     unsigned long n, first, end;
@@ -285,10 +293,11 @@ int main(int argc, char **argv)
     struct utsname os;
     int result, check;
 
+    if (sd_show_help(argc, argv, usage_text))
+        return 0;
     check = argc == 3 && !strcmp(argv[1], "--check");
     if (!check && (argc != 3 || strcmp(argv[1], "--adlib-388"))) {
-        fputs("Usage: elksvgm-opl2 --check|--adlib-388 FILE.VGM (idle confirmed OPL2-compatible hardware)\n",
-              stderr);
+        fputs(usage_text, stderr);
         return 2;
     }
     input = open(argv[2], O_RDONLY);

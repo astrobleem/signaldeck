@@ -3,6 +3,8 @@
 #define MAX_FILE (512UL * 1024UL)
 #define MAX_SAMPLES (600UL * 44100UL)
 #define STREAM_LEGACY_PSG
+#include "sd-paths.h"
+#include "sd-help.h"
 #include "stream.inc"
 
 static int latch;
@@ -85,6 +87,11 @@ static long chip_next_event(long elapsed)
 static void chip_loop_state(int restore) { (void)restore; }
 static void chip_fade(unsigned char level) { (void)level; }
 
+static const char usage_text[] =
+    "Play the loudest square-wave voice of a PSG VGM on the IBM PC speaker.\n"
+    "Usage: " SD_SPEAKER_CMD " --speaker FILE.VGM | --check FILE.VGM\n"
+    "One pass, without noise or mixing. --check does not touch hardware.\n";
+
 int main(int argc, char **argv)
 {
     unsigned hdr, i;
@@ -92,6 +99,8 @@ int main(int argc, char **argv)
     unsigned long sn_clock;
     struct vgm g;
     struct utsname os;
+    if (sd_show_help(argc, argv, usage_text))
+        return 0;
     (void)loops_arg; /* This mode deliberately plays one pass. */
     if (argc!=3 || (strcmp(argv[1],"--speaker") && strcmp(argv[1],"--check")))
         return 2;

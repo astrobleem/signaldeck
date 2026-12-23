@@ -4,51 +4,48 @@ ELKS ?= ../../
 CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
-BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
+# EPT_83=1 is the existing recipe; EPT_83=2 opts into the descriptive names.
+OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
+NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand
+BINS = $(OLD_BINS)
 ifeq ($(EPT_83),1)
 CPPFLAGS += -DSD_EPT_83
 OUT = ept83/
 endif
+ifeq ($(EPT_83),2)
+CPPFLAGS += -DSD_EPT_NAMES
+OUT = eptnames/
+BINS = $(NEW_BINS)
+endif
+TARGETS = $(addprefix $(OUT),$(BINS))
 
 .PHONY: all clean
-all: $(addprefix $(OUT),$(BINS))
+all: $(TARGETS)
 
-ifeq ($(EPT_83),1)
-$(addprefix $(OUT),$(BINS)): | ept83
-ept83:
+ifneq ($(OUT),)
+$(TARGETS): | $(OUT)
+$(OUT):
 	mkdir -p $@
 endif
 
-$(OUT)signaldeck: signaldeck.c deck-line.h sd-paths.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ signaldeck.c
+# $(1): existing build name; $(2): descriptive build name;
+# $(3): source files; $(4): headers; $(5): optional linker flags.
+define program
+$(OUT)$(if $(filter 2,$(EPT_83)),$(2),$(1)): $(3) $(4) sd-paths.h sd-help.h
+	$$(CC) $$(CPPFLAGS) $$(CFLAGS) $(5) -o $$@ $(3)
+endef
 
-$(OUT)sdmodland: sdmodland.c modland-http.inc modland-play.inc deck-line.h sd-paths.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodland.c
-
-$(OUT)sdunvgz: sdunvgz.c vgz.c vgz.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -maout-stack=6144 -o $@ sdunvgz.c vgz.c
-
-$(OUT)sdmodplay: sdmodplay.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodplay.c
-
-$(OUT)sdpcspk: pcspeaker-vgm.c stream.inc ptime.inc status.inc status.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ pcspeaker-vgm.c
-
-$(OUT)elksvgm: elksvgm.c ui.inc ptime.inc status.h sd-paths.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ elksvgm.c
-
-$(OUT)sbpcm: sbpcm.c sbpcm-main.c sbpcm.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sbpcm.c sbpcm-main.c
-
-$(OUT)opl2play: opl2play.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ opl2play.c
-
-$(OUT)26kplay: 26kplay.c stream.inc ptime.inc fade.inc overlay.inc status.inc status.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ 26kplay.c
-
-$(OUT)tandyplay: tandyplay.c stream.inc ptime.inc fade.inc status.inc status.h sd-paths.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tandyplay.c
+$(eval $(call program,signaldeck,sigdeck,signaldeck.c,deck-line.h,))
+$(eval $(call program,sdmodland,modbrows,sdmodland.c,modland-http.inc modland-play.inc deck-line.h,))
+$(eval $(call program,sdunvgz,unvgz,sdunvgz.c vgz.c,vgz.h,-maout-stack=6144))
+$(eval $(call program,sdpcspk,playpc,pcspeaker-vgm.c,stream.inc ptime.inc status.inc status.h,))
+$(eval $(call program,sdmodplay,playmod,sdmodplay.c,,))
+$(eval $(call program,elksvgm,playvgm,elksvgm.c,ui.inc ptime.inc status.h,))
+$(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
+$(eval $(call program,opl2play,playopl2,opl2play.c,,))
+$(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h,))
+$(eval $(call program,tandyplay,playtand,tandyplay.c,stream.inc ptime.inc fade.inc status.inc status.h,))
 
 clean:
-	rm -f $(BINS) $(addprefix ept83/,$(BINS))
-	-rmdir ept83 2>/dev/null
+	rm -f $(OLD_BINS) $(addprefix ept83/,$(OLD_BINS)) $(addprefix eptnames/,$(NEW_BINS))
+	-rmdir ept83 eptnames 2>/dev/null

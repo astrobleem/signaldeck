@@ -23,10 +23,10 @@ struct mod_player {
 };
 
 static const struct mod_player mod_players[] = {
-    {"f","F OPL2/FM","/bin/opl2play","--adlib-388"},
+    {"f","F OPL2/FM",SD_BIN SD_OPL_CMD,"--adlib-388"},
     {"t","T Tandy PSG",SD_BIN SD_TANDY_CMD,"--tandy-ex"},
-    {"p","P PC-98 26K","/bin/26kplay","--pc98-26k"},
-    {"s","S PC speaker (one voice)","/bin/sdpcspk","--speaker"}
+    {"p","P PC-98 26K",SD_BIN SD_PC98_CMD,"--pc98-26k"},
+    {"s","S PC speaker (one voice)",SD_BIN SD_SPEAKER_CMD,"--speaker"}
 };
 #define MOD_PLAYERS (sizeof(mod_players)/sizeof(mod_players[0]))
 
@@ -126,8 +126,8 @@ static void mod_download(const char *url, enum mod_kind kind)
     int unpacked=0;
     printf("Download this track? (y/N) ");
     if(!sd_read_line(answer,sizeof(answer)) || strcasecmp(answer,"y")) return;
-    if(kind==MOD_VGZ && access("/bin/sdunvgz",X_OK)!=0) {
-        puts("VGZ unpacker is not installed (/bin/sdunvgz); download skipped.");
+    if(kind==MOD_VGZ && access(SD_BIN SD_VGZ_CMD,X_OK)!=0) {
+        puts("VGZ unpacker is not installed (" SD_BIN SD_VGZ_CMD "); download skipped.");
         return;
     }
     if(mod_http(url,tmp,MAX_FILE)) return;

@@ -2,6 +2,8 @@
  * real-mode PC-98 ELKS. See stream.inc for the shared streaming core. */
 #define MAX_FILE (256UL * 1024UL)
 #define MAX_SAMPLES (300UL * 44100UL)
+#include "sd-paths.h"
+#include "sd-help.h"
 #include "stream.inc"
 #define FADE_OPN
 #include "fade.inc"
@@ -186,6 +188,11 @@ static int cleanup(void)
     return error;
 }
 
+static const char usage_text[] =
+    "Stream YM2203 VGM on an idle, reset-default PC-98 26/K board.\n"
+    "Usage: " SD_PC98_CMD " --pc98-26k|--check [--loops N] FILE.VGM [FILE.CUE]\n"
+    "An optional cue adds PC-98 beeper percussion. --check does not touch hardware.\n";
+
 int main(int argc, char **argv)
 {
     struct utsname os;
@@ -194,11 +201,13 @@ int main(int argc, char **argv)
     unsigned int i, hdr;
     int fd, result, check, a, n;
     const char *path, *cue;
+    if (sd_show_help(argc, argv, usage_text))
+        return 0;
     check=argc>1 && !strcmp(argv[1],"--check");
     n=loops_arg(argc,argv,2);
     a=2+(n>0?n:0);
     if (n<0 || (argc!=a+1 && argc!=a+2) || (!check && strcmp(argv[1],"--pc98-26k"))) {
-        fputs("Usage: 26kplay --pc98-26k|--check [--loops N] FILE.VGM [FILE.CUE] (idle reset-default 26/K)\n",stderr);
+        fputs(usage_text, stderr);
         return 2;
     }
     path=argv[a];

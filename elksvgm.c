@@ -5,6 +5,7 @@
  * prescaler, envelope, data blocks, or loop replay. */
 
 #include "sd-paths.h"
+#include "sd-help.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -758,8 +759,8 @@ static const char *delegate_track(const char *path)
                 close(pipefd[1]);
             }
         }
-        args[0] = pcm ? "/bin/sbpcm" : pcstream ? "/bin/26kplay" :
-                  tstream ? SD_BIN SD_TANDY_CMD : "/bin/opl2play";
+        args[0] = pcm ? SD_BIN SD_PCM_CMD : pcstream ? SD_BIN SD_PC98_CMD :
+                  tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
         args[1] = pcm ? (char *)path : pcstream ? "--pc98-26k" :
                   tstream ? "--tandy-ex" : "--adlib-388";
         if (STREAMING && advance) {
@@ -929,11 +930,22 @@ static int run_deck(void)
     return 0;
 }
 
+static const char usage_text[] =
+    "Play VGM game music directly or run the keyboard-controlled deck.\n"
+    "Usage: " SD_VGM_CMD " [--deck [--loops N]] MODE FILE [more with --deck]\n"
+    "  --pc98-26k, --pc98-26ks: PC-98 26/K FM, or FM and SSG (VGM).\n"
+    "  --tandy-ex: Tandy 1000 EX PSG (VGM).\n"
+    "Deck-only modes: --sb-pcm (WAV), --adlib-388 (VGM),\n"
+    "  --pc98-stream (VGM [--percussion FILE.CUE]), --tandy-stream (VGM).\n"
+    "Select the mode matching your sound hardware.\n";
+
 int main(int argc, char **argv)
 {
     const char *err;
     int arg = 1, i;
 
+    if (sd_show_help(argc, argv, usage_text))
+        return 0;
     if (argc > 1 && !strcmp(argv[1], "--deck")) {
         ui = 1;
         ++arg;
@@ -1011,11 +1023,6 @@ int main(int argc, char **argv)
     puts("Playback complete; channels muted");
     return 0;
 usage:
-    fputs("Usage: elksvgm [--deck [--loops N]] --pc98-26k|--pc98-26ks|--tandy-ex FILE.VGM [more with --deck]\n"
-          "       elksvgm --deck --sb-pcm FILE.WAV [more]\n"
-          "       elksvgm --deck --adlib-388 FILE.VGM [more]\n"
-          "       elksvgm --deck --pc98-stream FILE.VGM [--percussion FILE.CUE] [more]\n"
-          "       elksvgm --deck --tandy-stream FILE.VGM [more]\n",
-          stderr);
+    fputs(usage_text, stderr);
     return 2;
 }

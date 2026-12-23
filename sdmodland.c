@@ -16,6 +16,7 @@
 #include <arpa/inet.h>
 
 #include "sd-paths.h"
+#include "sd-help.h"
 
 #ifndef SD_MOD_HOST
 #define SD_MOD_HOST "ftp.modland.com"
@@ -150,7 +151,7 @@ static int mod_unpack(const char *file, char plain[13])
     if (!pid) {
         if (dup2(fd,1)<0) _exit(1);
         if (fd!=1) close(fd);
-        execl("/bin/sdunvgz","sdunvgz",file,(char *)0);
+        execl(SD_BIN SD_VGZ_CMD, SD_VGZ_CMD, file, (char *)0);
         _exit(127);
     }
     close(fd);
@@ -242,6 +243,13 @@ int main(int argc, char **argv)
     long n;
     FILE *listing;
 
+    if (sd_show_help(argc, argv,
+        "Browse and download ProTracker MOD and VGM music from Modland.\n"
+        "Usage: " SD_BROWSER_CMD " [--play FILE]\n"
+        "Run without arguments to browse (network required), or use --play\n"
+        "to choose a player for a local MOD or VGM. M selects MOD, V selects VGM.\n"
+        "Usually launched from the " SD_MENU_CMD " menu.\n"))
+        return 0;
     if (argc==3 && !strcmp(argv[1],"--play")) {
         if (is_module(argv[2])) {mod_play_module(argv[2]);return 0;}
         if (!mod_vgm(argv[2])) {

@@ -1,5 +1,10 @@
 # Signal Deck for ELKS
 
+Browse tracker music online and play MOD and retro game VGM files on a real
+16-bit PC. SignalDeck runs in the text console: no graphical desktop or
+web browser is required. It downloads tracks, saves them locally, and plays
+compatible music on your installed sound hardware.
+
 ## Install with EPT
 
 The [SignalDeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
@@ -11,29 +16,89 @@ ept install -n signaldeck
 sigdeck
 ```
 
-EPT installs ten executables, using FAT 8.3-compatible names. The menu,
-Modland browser, MOD player and Tandy player are `sigdeck`, `sdmland`,
-`sdmodply` and `tandyply`, respectively. To add an optional local catalog,
-create `/lib/sigdeck`. The manual-build names below are unchanged. Build
-the EPT profile with `make EPT_83=1` (output in `ept83/`).
+The full EPT client also supports `ept search -n signaldeck` to find the
+package and its description.
 
-## Manual build and usage
+## Play your first track
 
-Run `signaldeck` to open the text-mode music menu. It only shows browsing
-and bundled-song options that are installed. Online browsing, when installed,
-opens Modland through plain HTTP on your existing ELKS network. No WebNX or
-Nano-X is needed. Press **B** to browse. With the MOD player installed,
-the browser opens Modland's ProTracker catalog; **V** switches to VGM and
-**M** switches back. A number opens a folder or track, `/word` filters the
-current list, **N/P** page, and **B/Q** go back or quit.
+1. Start `sigdeck` and press **B** to browse Modland's ProTracker catalog.
+2. Enter a number to open a folder or select a compatible four-channel MOD.
+   Use `/word` to filter the current list.
+3. Confirm the download with **Y**. The track is saved locally.
+4. Choose **S** to play using Sound Blaster (including PicoGUS in Sound
+   Blaster mode with the matching ELKS audio driver). Enter saves without playing.
+5. Back at the main menu, **P** replays a saved track by filename.
 
-Confirm a download, then choose **S** to play a compatible MOD on Sound
-Blaster, or Enter to keep it without playing. **P** in the main menu reopens
-saved `trackNNN.mod` or `trackNNN.vgm` files. The four-channel MOD player
-mixes the original samples live through ELKS `/dev/dsp` (8-bit mono, about
-11 kHz). No pre-rendering or WAV conversion. Install `sdmodplay` in `/bin`
-and use a Sound Blaster PCM-enabled ELKS kernel. A PicoGUS must be in
-Sound Blaster mode with matching port, IRQ and DMA settings.
+**Browse and save a MOD** (native ELKS capture using an isolated test catalog):
+
+![SignalDeck browser with a selected test MOD saved and ready to play](screenshots/modland-elks.png)
+
+**Play a saved MOD** (a separate native ELKS run with an emulated Sound Blaster):
+
+![SignalDeck playing a four-channel MOD and returning to the menu](screenshots/mod-play-elks.png)
+
+A compatible MOD is mixed directly on your PC; no WAV conversion is needed.
+Press **V** in the browser for supported VGM/VGZ game music, then select
+an offered compatible playback device. Hardware and format limits are
+described below.
+
+## One frontend, ten commands
+
+Start **`sigdeck`**. It is the frontend for browsing, saving and playing music;
+you do not need to remember or run the separate hardware players. The menu
+chooses the appropriate installed helper for the selected track and playback
+device. Each command also accepts **`--help`** to describe its purpose and usage.
+
+The renamed FAT-safe profile uses the first column below. The previously
+published EPT recipe still installs the existing names until its recipe is
+updated; `sigdeck` works the same way with either profile.
+
+| Command (renamed profile) | Existing EPT name | What it does |
+| --- | --- | --- |
+| `sigdeck` | `sigdeck` | Main music menu, browser and saved-track launcher |
+| `modbrows` | `sdmland` | Browse and download compatible MOD and VGM/VGZ files from Modland |
+| `playmod` | `sdmodply` | Mix four-channel ProTracker MOD music in real time to Sound Blaster PCM |
+| `playvgm` | `elksvgm` | VGM playback and interactive hardware-music deck |
+| `playopl2` | `opl2play` | Play compatible AdLib/Sound Blaster OPL2 FM scores |
+| `play26k` | `26kplay` | Play compatible PC-98 26/K FM and SSG scores |
+| `playtand` | `tandyply` | Play compatible Tandy PSG scores |
+| `playpcm` | `sbpcm` | Play supported uncompressed mono WAV audio through ELKS PCM |
+| `playpc` | `sdpcspk` | Play a single-voice PC-speaker reduction of supported PSG scores |
+| `unvgz` | `sdunvgz` | Unpack compressed VGM files; the browser invokes this automatically |
+
+For example, `sigdeck --help` explains the frontend; `playmod --help`
+explains supported MOD playback options in the renamed profile. The two
+profiles install ten binaries, not duplicate copies or aliases. To add an
+optional local catalog, create `/lib/sigdeck`.
+
+## Build from source (optional)
+
+EPT users do not need the toolchain. For a manual build use the
+[ELKS](https://github.com/ghaerr/elks) ia16-elf compiler and `elf2elks`.
+The regular build and the older EPT build retain their existing names.
+
+```sh
+make ELKS=/path/to/elks EPT_83=2      # renamed commands in eptnames/
+make ELKS=/path/to/elks EPT_83=1      # existing EPT names in ept83/
+make ELKS=/path/to/elks               # traditional manual names
+```
+
+When copying a build manually, install all ten executables from the **same**
+profile in `/bin`; do not mix names from different profiles. Start
+`sigdeck` for either FAT-safe build or `signaldeck` for the traditional
+manual build.
+
+## Formats and hardware
+
+The browser uses plain HTTP over your existing ELKS network. It opens the
+ProTracker catalog when the MOD player is installed. **V/M** switch between
+VGM and MOD, **N/P** page the list, and **B/Q** go back or quit. Saved tracks
+use names such as `track001.mod` and `track001.vgm`.
+
+The four-channel MOD player mixes the original samples live through ELKS
+`/dev/dsp` (8-bit mono, about 11 kHz). No pre-rendering or WAV conversion.
+Use a Sound Blaster PCM-enabled ELKS kernel. PicoGUS must be in Sound Blaster
+mode with matching port, IRQ and DMA settings.
 
 This first MOD player targets four-channel, 31-instrument ProTracker files
 up to 512 KiB, with individual samples below 64 KiB. It implements basic
@@ -46,7 +111,8 @@ For VGM, VGZ unpacks on the machine and the deck offers only installed
 compatible playback modes. The PC speaker is a one-voice, tones-only
 fallback for supported single PSG scores that drops other voices and noise.
 
-An 80×25 keyboard player for real-mode ELKS. The PC-98 and Tandy
+The hardware-music deck is an 80×25 keyboard player for real-mode ELKS.
+The PC-98 and Tandy
 screens show actual key/volume state sent to the selected chip, not a
 spectrum or an estimate of sound pressure. On the direct PC-98 and
 Tandy screens the meters repaint about ten times a second, redraw only
@@ -67,23 +133,22 @@ Captured in DOSBox-X running ELKS with non-musical chip test signals.
 
 ![Signal Deck playing on an emulated Tandy with tone and noise volume bars](screenshots/tandy-psg.png)
 
-## Start the deck
+## Advanced: direct hardware-music deck
 
-Copy the executables to ELKS (`/bin/elksvgm`, plus `/bin/sbpcm` for PCM and
-`/bin/opl2play` for OPL2). Make them executable and copy the appropriate
-tracks to a directory on the guest. For the 26K streaming mode, also
-install `/bin/26kplay`; for the Tandy streaming mode, `/bin/tandyplay`. The `elksvgm` executable also runs
-from a copied folder as `./elksvgm`; PCM and OPL2 still need their
-respective helpers in `/bin`. Run from an ANSI-enabled 80×25 console:
+Most users should start the frontend instead. For direct CLI use, the
+examples below use `playvgm` in the renamed profile. Substitute `elksvgm`
+if you use the previous EPT or traditional manual build. Make sure the
+other executables from that same build are installed in `/bin` and the
+tracks are accessible. Run from an ANSI-enabled 80×25 console:
 
 ```sh
-elksvgm --deck --pc98-26ks track1.vgm track2.vgm
-elksvgm --deck --pc98-26k track.vgm
-elksvgm --deck --pc98-stream track1.vgm --percussion track1.cue track2.vgm
-elksvgm --deck --tandy-ex track.vgm
-elksvgm --deck --tandy-stream long1.vgm long2.vgm
-elksvgm --deck --sb-pcm track1.wav track2.wav
-elksvgm --deck --adlib-388 track.vgm
+playvgm --deck --pc98-26ks track1.vgm track2.vgm
+playvgm --deck --pc98-26k track.vgm
+playvgm --deck --pc98-stream track1.vgm --percussion track1.cue track2.vgm
+playvgm --deck --tandy-ex track.vgm
+playvgm --deck --tandy-stream long1.vgm long2.vgm
+playvgm --deck --sb-pcm track1.wav track2.wav
+playvgm --deck --adlib-388 track.vgm
 ```
 
 Use the hardware mode that matches the installed, idle device. File
@@ -127,18 +192,18 @@ The deck does not pause, seek, mute individual channels or fade.
 
 ### Tandy streaming
 
-`--tandy-stream` runs `/bin/tandyplay` for scores beyond the direct
+`--tandy-stream` runs the Tandy helper (`playtand` in the renamed profile) for scores beyond the direct
 player's 8 KiB and two minutes: raw single-chip SN76489-family VGM at
 3.579545 MHz with the Tandy noise shape (feedback 0x0006, 15-bit shift
 register, no flags), up to 512 KiB and ten minutes, on a Tandy 1000 EX.
-It shares `26kplay`'s streaming core: a full validating walk before any
+It shares the PC-98 helper's streaming core: a full validating walk before any
 port write, a GD3 tag validated and skipped, the loop point replayed until
 Stop or Next, live meters and clock, and all four channels muted on exit.
 Only `0x50` PSG writes are accepted; a data byte must follow a tone
 latch. Game Gear stereo, other chips, other clocks and the Sega or BBC
 noise shapes are refused. If the first PSG byte after the loop point is a
 data byte whose latch differs at the end of the song, the track plays
-once instead of looping. `tandyplay --check FILE.VGM` validates without
+once instead of looping. `playtand --check FILE.VGM` (or the corresponding existing helper name) validates without
 hardware access.
 
 `tests/signal_breaker.vgm` is the 44.8 s YM2203 test score for `--pc98-stream` (loops at 6.4 s).
@@ -146,7 +211,7 @@ hardware access.
 
 ### Optional 26K streaming and beeper cues
 
-`--pc98-stream` is a separate real-mode PC-98 mode behind `/bin/26kplay`.
+`--pc98-stream` is a separate real-mode PC-98 mode behind the PC-98 helper (`play26k` in the renamed profile).
 It accepts bounded raw single-YM2203 VGM with a 128-byte header
 (256 KiB/300 s max), using an idle reset-default 26/K board. It accepts
 3.9936 MHz and 4 MHz scores; playing the latter on a 26/K lowers pitch
@@ -174,7 +239,7 @@ ELKS can spare the space, so playback and loop replays never wait on the
 disk; otherwise it streams from the file as before. The validating pass
 still reads the whole file before the first note, so a large score on a
 floppy takes a few seconds to start.
-`26kplay --check FILE.VGM [FILE.CUE]` runs the same preflight with no
+`play26k --check FILE.VGM [FILE.CUE]` (or the corresponding existing helper name) runs the same preflight with no
 hardware access.
 
 Under the deck, the helper reports its position, the pass length and the
@@ -204,14 +269,14 @@ does. They sleep to within one ELKS tick of a write and spin the rest,
 so writes land within about a millisecond instead of on the next 10 ms
 tick. Without `/dev/kmem` they fall back to tick timing.
 
-These backends were exercised in DOSBox-X booting real-mode ELKS.
-The combined player has not yet been verified on physical hardware.
+PC-98 and Tandy chip demonstrations were exercised in DOSBox-X booting
+real-mode ELKS. On physical CompuADD hardware, PC-speaker output and a
+1:58 four-channel MOD through PicoGUS in Sound Blaster mode played to
+completion. The browsing capture above used an isolated catalog; it is not
+proof of live Modland service availability.
 
 Without `--deck`, the PC-98 and Tandy arguments retain one-shot CLI
-playback: `elksvgm --pc98-26k track.vgm` and
-`elksvgm --tandy-ex track.vgm`.
-
-Build with the ELKS ia16-elf toolchain and `elf2elks` on PATH:
-`make ELKS=/path/to/elks`.
+playback: `playvgm --pc98-26k track.vgm` and
+`playvgm --tandy-ex track.vgm` (or `elksvgm` in existing builds).
 
 Prebuilt executables and music files are not included.
