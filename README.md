@@ -1,9 +1,12 @@
 # Signal Deck for ELKS
 
 Browse tracker music online and play MOD and retro game VGM files on a real
-16-bit PC. SignalDeck runs in the text console: no graphical desktop or
-web browser is required. It downloads tracks, saves them locally, and plays
-compatible music on your installed sound hardware.
+16-bit PC. The full-screen, keyboard-driven deck opens directly from the
+ELKS text console. Browse tracks, save them locally, build a play queue and
+play music on your installed sound hardware without a graphical desktop or
+web browser.
+
+![SignalDeck main dashboard on ELKS with an empty queue and no audio hardware selected](screenshots/deck-elks.png)
 
 ## Install with EPT
 
@@ -21,44 +24,62 @@ package and its description.
 
 ## Play your first track
 
-1. Start `sigdeck` and press **B** to browse Modland's ProTracker catalog.
-2. Enter a number to open a folder or select a compatible four-channel MOD.
-   Use `/word` to filter the current list.
-3. Confirm the download with **Y**. The track is saved locally.
-4. Choose **S** to play using Sound Blaster (including PicoGUS in Sound
-   Blaster mode with the matching ELKS audio driver). Enter saves without playing.
-5. Back at the main menu, **P** replays a saved track by filename.
+1. Run `sigdeck` to open the full-screen deck. Press **B** to browse
+   Modland, or **L** to choose a saved track from the current directory.
+2. In the browser, enter a number to open a folder or select a compatible
+   four-channel MOD. Use `/word` to filter the list. **V/M** switch VGM/MOD.
+3. Confirm the download with **Y**. Choose the offered playback device;
+   **S** queues a compatible MOD for Sound Blaster or PicoGUS in Sound Blaster
+   mode. Enter at this device prompt keeps the file without queueing it.
+4. The selected track returns to the same deck and joins its play queue.
+   Press **Enter** to play, **S** to stop, **P/N** to select the previous/next
+   track, **A** to cycle play-through behavior, or **Q** to quit.
+   **Q** in the browser or saved picker returns to the deck without changing the queue.
 
-**Browse and save a MOD** (native ELKS capture using an isolated test catalog):
+**Browse and save a MOD** (native ELKS capture with an isolated test catalog):
 
-![SignalDeck browser with a selected test MOD saved and ready to play](screenshots/modland-elks.png)
+![SignalDeck browser with a selected test MOD saved and ready to queue](screenshots/modland-elks.png)
 
-**Play a saved MOD** (a separate native ELKS run with an emulated Sound Blaster):
+**Return to the same deck with Sound Blaster selected** (a separate native
+ELKS run with emulated Sound Blaster; the four-channel MOD played to completion):
 
-![SignalDeck playing a four-channel MOD and returning to the menu](screenshots/mod-play-elks.png)
+![SignalDeck full-screen MOD deck and play queue](screenshots/mod-play-elks.png)
+
+The same dashboard changes its header and activity display with the selected
+player. No audio device is assumed at startup. PCM, MOD and OPL2 currently
+have no live activity bars or clock in the deck; the PC-98 and Tandy views
+retain their actual chip meters, and PC speaker shows its selected source voice.
+The queue holds up to 32 file/device entries during a session.
+See the same mixed queue with [PC speaker selected](screenshots/deck-spkr.png) or
+[PC-98 selected](screenshots/deck-pc98.png); selecting a mode is not proof that
+its hardware exists on the guest.
+
+For scripts, redirected output, or a lightweight text-only fallback use
+`sigdeck --text` (the original menu, with **P** for a saved filename). The
+legacy `sigdeck browse` and `sigdeck play TRACK` commands remain available.
 
 A compatible MOD is mixed directly on your PC; no WAV conversion is needed.
 Press **V** in the browser for supported VGM/VGZ game music, then select
-an offered compatible playback device. Hardware and format limits are
-described below.
+an offered compatible playback device and return to the queue. Hardware and
+format limits are described below.
 
 ## One frontend, ten commands
 
 Start **`sigdeck`**. It is the frontend for browsing, saving and playing music;
 you do not need to remember or run the separate hardware players. The menu
 chooses the appropriate installed helper for the selected track and playback
-device. Each command also accepts **`--help`** to describe its purpose and usage.
+device. In an interactive terminal the full-screen deck is the default.
+Each command also accepts **`--help`** to describe its purpose and usage.
 
-The renamed FAT-safe profile uses the first column below. The previously
-published EPT recipe still installs the existing names until its recipe is
-updated; `sigdeck` works the same way with either profile.
+The renamed FAT-safe profile uses the first column below. The [EPT recipe update](https://github.com/sammothxc/ept/pull/19) is pending;
+the existing recipe continues to install the previous names until merged; `sigdeck` works the same way with either profile.
 
 | Command (renamed profile) | Existing EPT name | What it does |
 | --- | --- | --- |
-| `sigdeck` | `sigdeck` | Main music menu, browser and saved-track launcher |
+| `sigdeck` | `sigdeck` | Main full-screen deck with browse, saved tracks and play queue |
 | `modbrows` | `sdmland` | Browse and download compatible MOD and VGM/VGZ files from Modland |
 | `playmod` | `sdmodply` | Mix four-channel ProTracker MOD music in real time to Sound Blaster PCM |
-| `playvgm` | `elksvgm` | VGM playback and interactive hardware-music deck |
+| `playvgm` | `elksvgm` | Full-screen library/queue, VGM playback, and hardware-specific deck |
 | `playopl2` | `opl2play` | Play compatible AdLib/Sound Blaster OPL2 FM scores |
 | `play26k` | `26kplay` | Play compatible PC-98 26/K FM and SSG scores |
 | `playtand` | `tandyply` | Play compatible Tandy PSG scores |
@@ -104,7 +125,7 @@ This first MOD player targets four-channel, 31-instrument ProTracker files
 up to 512 KiB, with individual samples below 64 KiB. It implements basic
 slides, arpeggio, vibrato, volume, tempo, jumps, loops and sample offsets;
 uncommon tracker effects such as sample mutation and filter control are
-not emulated. It plays for at most ten minutes; Ctrl+C stops playback.
+not emulated. It plays for at most ten minutes; press S to stop in the deck or Ctrl+C when running the player directly.
 XM, S3M and other module formats are not supported.
 
 For VGM, VGZ unpacks on the machine and the deck offers only installed

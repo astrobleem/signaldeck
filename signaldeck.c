@@ -140,17 +140,25 @@ static int play(const char *id)
 int main(int argc,char **argv)
 {
     char input[80];
-    int local, online;
+    int local, online, text_mode=0;
 #ifdef SD_CARD_FM
     int card_fm;
 #endif
     if (sd_show_help(argc, argv,
         "SignalDeck: Browse Modland and play compatible MOD or VGM tracks.\n"
-        "Usage: " SD_MENU_CMD " [browse | play TRACK | library | find WORD]\n"
-        "Start with no arguments for the menu: B browse, P play a saved track.\n"
-        "L lists and F searches the optional bundled song library; Q quits.\n"
+        "Usage: " SD_MENU_CMD " [--text | browse | play TRACK | library | find WORD]\n"
+        "Start with no arguments for the full-screen deck: B Browse, L Saved.\n"
+        "--text uses the original lightweight menu (also used without a tty).\n"
         "SignalDeck selects its installed playback helpers for you.\n"))
         return 0;
+    if (argc == 2 && !strcmp(argv[1], "--text")) {
+        text_mode = 1;
+        argc = 1;
+    }
+    if (argc == 1 && !text_mode && isatty(0) && isatty(1) && yes_file(PLAYER,1)) {
+        execl(PLAYER, PLAYER, "--library", (char *)0);
+        puts("Full-screen deck unavailable; using the text menu.");
+    }
     local=yes_file(LOCAL,1) && catalog("",0,0);
     online=yes_file(ONLINE,1);
 #ifdef SD_CARD_FM

@@ -69,7 +69,8 @@ static void mod_play(const char *file)
     }
     puts("Installed players that accept this track:");
     for(i=0;i<MOD_PLAYERS;++i) if(available[i]) puts(mod_players[i].label);
-    printf("Choice (Enter keeps the file without playing): ");
+    printf(pick_mode ? "Choice (Enter keeps file without queueing): " :
+                       "Choice (Enter keeps the file without playing): ");
     if(!sd_read_line(answer,sizeof(answer)) || !*answer) return;
     for(i=0;i<MOD_PLAYERS;++i) {
         if(available[i] && !strcasecmp(answer,mod_players[i].key)) break;
@@ -78,6 +79,7 @@ static void mod_play(const char *file)
         puts("That playback option is not available for this track.");
         return;
     }
+    if (pick_mode) { pick_track(mod_players[i].key[0],file); return; }
     status=mod_run_player(&mod_players[i],file,0);
     if(status==-1) puts("Not enough memory to start playback.");
     else if(status==-2) puts("Playback ended early; saved track kept.");
@@ -112,8 +114,10 @@ static void mod_play_module(const char *file)
         return;
     }
     puts(module_player.label);
-    printf("Choice (Enter saves without playing): ");
+    printf(pick_mode ? "Choice (Enter keeps file without queueing): " :
+                       "Choice (Enter saves without playing): ");
     if(!sd_read_line(answer,sizeof(answer)) || strcasecmp(answer,"s")) return;
+    if (pick_mode) { pick_track('m',file); return; }
     s=mod_run_player(&module_player,file,0);
     if(!s) puts("Playback finished.");
     else puts("Sound Blaster playback failed; saved file kept.");

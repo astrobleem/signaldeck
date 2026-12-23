@@ -54,4 +54,6 @@ for profile in EPT_83 EPT_NAMES; do
     printf 'online:\nonline:--play track001.vgm\n' >"$t/want"
     cmp "$t/want" "$LOG"
 done
+cc -Wall -Wextra -Werror tests/pick-name.c -o "$t/pick-name"
+"$t/pick-name"
 echo 'SignalDeck front-door tests PASS (manual, legacy and descriptive names)'

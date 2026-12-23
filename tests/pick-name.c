@@ -1,0 +1,16 @@
+/* Host-only regression for the bounded local track names passed to the deck. */
+#include "../sd-pick.h"
+#include <assert.h>
+
+int main(void)
+{
+    const char *ok[]={"track001.mod","track999.VGM","x.wav","a-b_C.vgm",0};
+    const char *bad[]={"","123456789.mod","../song.mod","/x.mod","x\\y.mod",
+                       "song.vgz","song.exe",".mod","x.mod.exe","x;.mod",
+                       "x\033.mod","abc .mod","a.vg","a..mod",0};
+    unsigned i;
+    for (i=0;ok[i];++i) assert(sd_track_name(ok[i]));
+    for (i=0;bad[i];++i) assert(!sd_track_name(bad[i]));
+    assert(sizeof(struct sd_pick)==14);
+    return 0;
+}

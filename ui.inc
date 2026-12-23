@@ -130,12 +130,12 @@ static int psg_rows(void)
 
 static unsigned int meter_cells(unsigned int i, unsigned int value)
 {
-    return psg_rows() || i >= 3 ? (value * BAR_CELLS + 7) / 15 : (value * BAR_CELLS) / 4;
+    return speaker || psg_rows() || i >= 3 ? (value * BAR_CELLS + 7) / 15 : (value * BAR_CELLS) / 4;
 }
 
 static unsigned int meter_count(void)
 {
-    return psg_rows() ? 4 : wide() ? 6 : 3;
+    return speaker ? 1 : psg_rows() ? 4 : wide() ? 6 : 3;
 }
 
 /* Called once per 10 Hz repaint, before drawing. */
@@ -172,7 +172,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
     static const char *const psg_labels[] = {"TONE 1", "TONE 2", "TONE 3", "NOISE"};
     unsigned int i, c, value, packed, level, y, next;
     unsigned char want;
-    if (pcm || opl)
+    if (!count || pcm || opl || module)
         return;
     ink = 0;
     if (to > meter_count())
@@ -185,7 +185,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
         if (force) {
             cursor(y, 4);
             fputs(C_AQUA, stdout);
-            field(psg_rows() ? psg_labels[i] : fm_labels[i], 8);
+            field(speaker ? "VOICE" : psg_rows() ? psg_labels[i] : fm_labels[i], 8);
             cursor(y, 17);
             fputs(C_RESET "[", stdout);
             cursor(y, 18 + BAR_CELLS);
@@ -231,7 +231,7 @@ static void update_clock(unsigned long position, int force)
     if (force || dec != clock_dec_shown) {
         cursor(8, 4);
         fputs(C_GOLD, stdout);
-        if (pcm || opl || (STREAMING && !total))
+        if (!count || pcm || opl || module || (STREAMING && !total))
             fputs("--:--.-", stdout);
         else
             timecode(position);
@@ -263,6 +263,10 @@ static void update_clock(unsigned long position, int force)
 static void footer(void)
 {
     static const char *const modes[] = {"Once    ", "Next    ", "All     "};
+    if (unified) {
+        cursor(22, 2);
+        fputs(C_TAG " B " C_RESET " Browse Modland   " C_TAG " L " C_RESET " Saved tracks", stdout);
+    }
     cursor(23, 2);
     fputs(C_TAG " ENTER " C_RESET " Play  " C_TAG " S " C_RESET " Stop  "
           C_TAG " P/N " C_RESET " Prev/Next  " C_TAG " A " C_RESET " ", stdout);
@@ -283,11 +287,14 @@ static void dashboard(void)
     frame(wide() ? 13 : 14, 21, 2, 48);
     label(5, 3, 46, " NOW PLAYING");
     label(5, 52, 26, " PLAY QUEUE");
-    label(wide() ? 14 : 15, 3, 46, pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
+    label(wide() ? 14 : 15, 3, 46, !count ? " TRACK ACTIVITY" :
+          module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
+          pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
                                            " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
     cursor(7, 4);
-    fputs(C_RESET, stdout); field(title[0] ? title : base(files[selected]), 44);
+    fputs(C_RESET, stdout);
+    field(!count ? "No track selected" : title[0] ? title : base(files[selected]), 44);
     update_clock(shown, 1);
     cursor(11, 4);
     fputs(active ? C_HOT : C_TAG, stdout);
@@ -305,11 +312,17 @@ static void dashboard(void)
         fputs(C_RESET, stdout);
     }
     cursor(20, 53);
-    printf("%02d / %02d  files", selected+1, count);
-    if (pcm || opl) {
+    printf("%02d / %02d  files", count ? selected+1 : 0, count);
+    if (!count) {
+        cursor(17, 4); fputs(C_AQUA "Choose a track and a compatible player." C_RESET, stdout);
+        cursor(19, 4); fputs("No audio hardware selected.", stdout);
+        cursor(7, 53); fputs("Empty queue", stdout);
+        cursor(8, 53); fputs("B Browse / L Saved", stdout);
+    } else if (pcm || opl || module) {
         cursor(17, 4);
         fputs(C_AQUA, stdout);
-        fputs(pcm ? "PCM WAV / 8-bit mono / 4-20 kHz" :
+        fputs(module ? "4-channel ProTracker MOD / PCM mixer" :
+              pcm ? "PCM WAV / 8-bit mono / 4-20 kHz" :
               "YM3812 / 9-channel melodic VGM", stdout);
         fputs(C_RESET, stdout);
         cursor(19, 4);
@@ -339,6 +352,9 @@ static void input(void)
             action = 's'; stopped = 1; return;
         }
         if (c == 'p' || c == 'P' || c == 'n' || c == 'N') {
+            action = c | 32; stopped = 1; return;
+        }
+        if (unified && (c == 'b' || c == 'B' || c == 'l' || c == 'L')) {
             action = c | 32; stopped = 1; return;
         }
         if (c == 'a' || c == 'A') {
@@ -398,6 +414,7 @@ static void term_off(void)
     if (terminal) {
         fcntl(0, F_SETFL, saved_flags);
         tcsetattr(0, TCSAFLUSH, &saved_tty);
+        terminal = 0;
         fputs(C_RESET "\033[?25h\033[2J\033[H", stdout);
         fflush(stdout);
     }

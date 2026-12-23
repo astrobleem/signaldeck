@@ -6,6 +6,7 @@
 
 #include "sd-paths.h"
 #include "sd-help.h"
+#include "sd-pick.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -27,8 +28,10 @@
 static unsigned char image[MAX_FILE + 1];
 static volatile unsigned char stopped, signal_stop;
 static unsigned char touched, psg, pcm, opl, ssg, pcstream, tstream;
+static unsigned char unified, module, speaker;
 static unsigned char advance;      /* 0 once, 1 next track, 2 repeat all */
-#define STREAMING (pcstream || tstream)
+#define STREAMING (pcstream || tstream || speaker)
+#define DELEGATED (pcm || opl || module || STREAMING)
 static unsigned char stream_ready_next;
 static char *cue_files[99];
 static unsigned char ssg_claim, ssg_touched, noise_claim;
@@ -749,9 +752,16 @@ static const char *delegate_track(const char *path)
         signal(SIGTERM, SIG_DFL);
         if (stopped)
             exit(125);
-        close(0);
-        close(1);
-        close(2);
+        if (module) {
+            int fd = open("/dev/null", O_RDWR);
+            if (fd < 0 || dup2(fd, 0) < 0 || dup2(fd, 1) < 0 ||
+                dup2(fd, 2) < 0) _exit(127);
+            if (fd > 2) close(fd);
+        } else {
+            close(0);
+            close(1);
+            close(2);
+        }
         if (pipefd[1] >= 0) {
             close(pipefd[0]);
             if (pipefd[1] != STATUS_FD) {
@@ -759,11 +769,12 @@ static const char *delegate_track(const char *path)
                 close(pipefd[1]);
             }
         }
-        args[0] = pcm ? SD_BIN SD_PCM_CMD : pcstream ? SD_BIN SD_PC98_CMD :
+        args[0] = pcm ? SD_BIN SD_PCM_CMD : module ? SD_BIN SD_MODULE_CMD :
+                  speaker ? SD_BIN SD_SPEAKER_CMD : pcstream ? SD_BIN SD_PC98_CMD :
                   tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
-        args[1] = pcm ? (char *)path : pcstream ? "--pc98-26k" :
-                  tstream ? "--tandy-ex" : "--adlib-388";
-        if (STREAMING && advance) {
+        args[1] = pcm ? (char *)path : module ? "--sb" : speaker ? "--speaker" :
+                  pcstream ? "--pc98-26k" : tstream ? "--tandy-ex" : "--adlib-388";
+        if (STREAMING && !speaker && advance) {
             /* In the advance modes a looping score ends after loops_n
              * passes with a fade, so the next track can start. */
             loops[0] = (char)('0' + loops_n / 10);
@@ -813,15 +824,19 @@ static const char *delegate_track(const char *path)
     }
     if (STREAMING) {
         if (status == 2)
-            return pcstream ? "Unsupported VGM or cue" : "Unsupported Tandy PSG VGM";
+            return speaker ? "Unsupported speaker VGM" :
+                   pcstream ? "Unsupported VGM or cue" : "Unsupported Tandy PSG VGM";
         if (status == 3 && signaled) {
             stream_ready_next = 1;
             return "Stopped; channels muted";
         }
         if (status == 4)
             return "No 26/K at 188h (see README)";
-        return pcstream ? "26K helper playback failed" : "PSG helper playback failed";
+        return speaker ? "PC speaker playback failed" :
+               pcstream ? "26K helper playback failed" : "PSG helper playback failed";
     }
+    if (module)
+        return signaled ? "Stopped; mixer exited" : "MOD/Sound Blaster failed";
     if (pcm) {
         if (status == 1)
             return "Stopped; PCM reset";
@@ -838,10 +853,106 @@ static const char *delegate_track(const char *path)
     return signaled ? "Stopped; helper exited" : "OPL2 hardware/playback failed";
 }
 
+/* A modest in-memory mixed queue; no new binaries or persistent state. */
+#define LIB_QUEUE 32
+static struct sd_pick queue[LIB_QUEUE];
+static char *queue_paths[LIB_QUEUE];
+
+static void library_mode(void)
+{
+    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=0;
+    meters_clear();
+    shown=total=0;
+    title[0]=0;
+    if (!count) { chip="LIBRARY / NO TRACK"; return; }
+    switch (queue[selected].mode) {
+    case 'm': module=1; chip="SOUND BLASTER / MOD"; break;
+    case 's': speaker=1; chip="PC SPEAKER / MONO"; break;
+    case 't': tstream=1; chip="TANDY / PSG STREAM"; break;
+    case 'p': pcstream=1; chip="PC-98 / 26K STREAM"; break;
+    case 'f': opl=1; chip="ADLIB / YM3812 FM"; break;
+    case 'w': pcm=1; chip="SOUND BLASTER / PCM"; break;
+    }
+}
+
+static int add_pick(const struct sd_pick *r)
+{
+    unsigned i, n;
+    struct stat st;
+    const char *ext;
+    if (r->name[sizeof(r->name)-1] || !sd_track_name(r->name) ||
+        stat(r->name,&st) || !S_ISREG(st.st_mode)) return 0;
+    ext=r->name+strlen(r->name)-4;
+    if (r->mode=='m') { if (strcasecmp(ext,".mod")) return 0; }
+    else if (r->mode=='w') { if (strcasecmp(ext,".wav")) return 0; }
+    else if (!strchr("stpf",r->mode) || !r->mode || strcasecmp(ext,".vgm")) return 0;
+    for (i=0;i<(unsigned)count;++i)
+        if (queue[i].mode==r->mode && !strcasecmp(queue[i].name,r->name)) {
+            selected=i;
+            return 1;
+        }
+    if (count>=LIB_QUEUE) return -1;
+    n=count++;
+    queue[n]=*r;
+    queue_paths[n]=queue[n].name;
+    selected=n;
+    return 1;
+}
+
+/* Browser runs only after active hardware has stopped and tty is restored.
+ * A fixed-size pipe reply is far smaller than one pipe buffer. No filename
+ * is interpreted by a shell, and no on-disk IPC is required. */
+static int library_pick(int browse)
+{
+    struct sd_pick rec;
+    int fds[2], status, got, nr=0;
+    pid_t child, waited;
+    int added=0, failed=1;
+    if (access(SD_BIN SD_BROWSER_CMD,X_OK) || pipe(fds)) {
+        note="Browser helper unavailable";
+        return 0;
+    }
+    term_off();
+    child=fork();
+    if (!child) {
+        close(fds[0]);
+        if (fds[1]!=SD_PICK_FD) {
+            if (dup2(fds[1],SD_PICK_FD)<0) _exit(127);
+            close(fds[1]);
+        }
+        signal(SIGINT,SIG_DFL);
+        signal(SIGTERM,SIG_DFL);
+        signal(SIGHUP,SIG_DFL);
+        execl(SD_BIN SD_BROWSER_CMD,SD_BROWSER_CMD,browse?"--pick":"--pick-saved",(char *)0);
+        _exit(127);
+    }
+    close(fds[1]);
+    if (child!=(pid_t)-1) {
+        do {
+            if (signal_stop) kill(child,SIGTERM);
+            waited=waitpid(child,&status,0);
+        } while (waited==(pid_t)-1 && errno==EINTR);
+        if (waited==child && WIFEXITED(status) && !WEXITSTATUS(status)) {
+            failed=0;
+            do {
+                got=read(fds[0],(char *)&rec+nr,sizeof(rec)-nr);
+                if (got>0) nr+=got;
+            } while (got>0 && nr<(int)sizeof(rec));
+            if (nr==(int)sizeof(rec)) added=add_pick(&rec);
+        }
+    }
+    close(fds[0]);
+    if (signal_stop) return -1;
+    if (term_on()) return -1;
+    note=added<0?"Queue full (32 tracks)":added>0?"Ready; press Enter":
+         failed?"Track picker failed":"Returned to deck";
+    return added>0 ? 1 : 0;
+}
+
 static int run_deck(void)
 {
     const char *loaded, *result;
-    int reload = 1, autoplay = 0;
+    int reload = 1, autoplay = 0, picked_track;
     if (term_on()) {
         fputs("Signal Deck needs an ANSI ELKS console.\n", stderr);
         return 1;
@@ -851,19 +962,32 @@ static int run_deck(void)
             break;
         if (reload) {
             shown = 0;
+            if (unified) library_mode();
             if (STREAMING)
                 total = 0;          /* the helper reports it during play */
-            loaded = (pcm || opl || STREAMING) ? 0 : load_vgm(files[selected]);
+            loaded = !count ? "Use B Browse or L Saved" :
+                     DELEGATED ? 0 : load_vgm(files[selected]);
             note = loaded ? loaded : "Ready";
             reload = 0;
             dashboard();
         }
-        if (!autoplay)
+        if (!autoplay && !action)
             input();
         if (signal_stop || action == 'q' || (stopped && !action))
             break;
+        if (unified && (action == 'b' || action == 'l')) {
+            int browse=action=='b';
+            action=0;
+            stopped=0;
+            autoplay=0;
+            picked_track=library_pick(browse);
+            if (picked_track<0 || signal_stop) break;
+            if (picked_track) reload=1;
+            else dashboard();
+            continue;
+        }
         if (action == 'p' || action == 'n') {
-            selected = (selected + count + (action == 'p' ? -1 : 1)) % count;
+            if (count) selected = (selected + count + (action == 'p' ? -1 : 1)) % count;
             action = 0;
             stopped = 0;
             reload = 1;
@@ -878,21 +1002,25 @@ static int run_deck(void)
         if (action == ' ' || autoplay) {
             autoplay = 0;
             action = 0;
-            if (!loaded) {
+            if (count && !loaded) {
                 active = 1;
                 shown = 0;
                 last_tick = 0;
                 if (STREAMING)
                     total = 0;      /* the helper reports it */
                 next_key_poll = 0;
-                note = pcm ? "Streaming to /dev/dsp" : opl ? "Direct to OPL2 at 388h" : pcstream ? "Streaming to YM2203" : tstream ? "Streaming to PSG" : "Direct to sound chip";
+                note = pcm || module ? "Streaming to /dev/dsp" :
+                       speaker ? "PC speaker / one voice" :
+                       opl ? "Direct to OPL2 at 388h" : pcstream ? "Streaming to YM2203" :
+                       tstream ? "Streaming to PSG" : "Direct to sound chip";
                 dashboard();
                 d_loops = advance ? loops_n : 0;
-                result = pcm || opl || STREAMING ? delegate_track(files[selected]) : play_vgm();
+                result = DELEGATED ? delegate_track(files[selected]) : play_vgm();
                 active = 0;
                 meters_clear();
                 if (signal_stop || action == 'q' || (stopped && !action))
                     break;
+                if (unified && (action == 'b' || action == 'l')) continue;
                 if (action == 'p' || action == 'n') {
                     if (!STREAMING || stream_ready_next) {
                         autoplay = 1;
@@ -909,7 +1037,8 @@ static int run_deck(void)
                     stopped = 0;
                     note = result ? result : "Stopped";
                 } else {
-                    note = result ? result : pcm ? "Playback complete" : "Complete; channels muted";
+                    note = result ? result : pcm || module ? "Playback complete" :
+                           speaker ? "Complete; speaker restored" : "Complete; channels muted";
                     if (!result)
                         shown = total;
                     /* Advance modes: on to the next track, wrapping in
@@ -937,7 +1066,8 @@ static const char usage_text[] =
     "  --tandy-ex: Tandy 1000 EX PSG (VGM).\n"
     "Deck-only modes: --sb-pcm (WAV), --adlib-388 (VGM),\n"
     "  --pc98-stream (VGM [--percussion FILE.CUE]), --tandy-stream (VGM).\n"
-    "Select the mode matching your sound hardware.\n";
+    "Select the mode matching your sound hardware.\n"
+    "Use --library for the mixed queue, Modland browse and saved-track deck.\n";
 
 int main(int argc, char **argv)
 {
@@ -946,6 +1076,13 @@ int main(int argc, char **argv)
 
     if (sd_show_help(argc, argv, usage_text))
         return 0;
+    if (argc == 2 && !strcmp(argv[1],"--library")) {
+        if (signal(SIGINT,on_signal)==SIG_ERR || signal(SIGTERM,on_signal)==SIG_ERR ||
+            signal(SIGHUP,on_signal)==SIG_ERR) return 1;
+        unified=ui=1;
+        files=queue_paths;
+        return run_deck();
+    }
     if (argc > 1 && !strcmp(argv[1], "--deck")) {
         ui = 1;
         ++arg;

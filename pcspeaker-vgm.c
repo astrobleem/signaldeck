@@ -41,8 +41,8 @@ static void select_voice(void)
     if (best_volume==15) best=-1;
     voice=best;
     d=best<0 ? 0 : (unsigned)(((unsigned long)tone[best]*scale+32UL)/64UL);
-    if (d==divisor) return;
     if (st_on) status_level(0, d ? 15-best_volume : 0, 0);
+    if (d==divisor) return;
     divisor=d;
     if (!d) {
         set_gate(gate() & 0xfc);

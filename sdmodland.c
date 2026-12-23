@@ -1,6 +1,7 @@
 /* Streaming text-mode Modland picker. Network names are data, not shell
  * strings; playback only starts on an explicit hardware selection. */
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -17,6 +18,7 @@
 
 #include "sd-paths.h"
 #include "sd-help.h"
+#include "sd-pick.h"
 
 #ifndef SD_MOD_HOST
 #define SD_MOD_HOST "ftp.modland.com"
@@ -45,6 +47,33 @@ struct mod_item {
 static struct mod_item mod_items[MOD_PER_PAGE];
 static unsigned mod_tmp_id;
 static char mod_copy_buf[1024];
+static int pick_mode, picked;
+
+static void modal_header(const char *label)
+{
+    if (!pick_mode || !isatty(1)) return;
+    fputs("\033[0m\033[2J\033[H\033[35mSIGNAL\033[0m / \033[36mDECK\033[0m\n"
+          "\033[34m+--------------------------------------------------------------------------+"
+          "\033[0m\n\033[46m ", stdout);
+    printf("%-72s ",label);
+    fputs("\033[0m\n",stdout);
+}
+
+static void pick_track(char mode, const char *file)
+{
+    struct sd_pick record;
+    if (!sd_track_name(file)) {
+        puts("Cannot queue this filename.");
+        return;
+    }
+    memset(&record, 0, sizeof(record));
+    record.mode = mode;
+    strcpy(record.name, file);
+    if (write(SD_PICK_FD, &record, sizeof(record)) == sizeof(record)) {
+        picked = 1;
+        puts("Added to deck.");
+    } else puts("Could not return track to deck.");
+}
 
 static int mod_hex(int ch)
 {
@@ -218,6 +247,7 @@ static unsigned mod_page(FILE *in, const char *url, const char *filter,
     unsigned seen = 0, printed = 0, start = page * MOD_PER_PAGE;
     *more = 0;
     rewind(in);
+    modal_header("BROWSE MODLAND / choose a track");
     printf("\nModland %s / %.56s\n", strcmp(root,MOD_ROOT)?"VGM":"ProTracker", url + strlen(root));
     if (*filter) printf("Filter: %.60s\n", filter);
     while (mod_next(in, &item, view)) {
@@ -232,6 +262,60 @@ static unsigned mod_page(FILE *in, const char *url, const char *filter,
     }
     if (!printed) puts("No matching folders or tracks.");
     return printed;
+}
+
+/* List only bounded current-directory files. No shell, path or network
+ * access is needed; the normal validators select a compatible renderer. */
+static int pick_saved(void)
+{
+    static char items[MOD_PER_PAGE][13];
+    char input[16], *end;
+    unsigned page=0, i, seen, shown;
+    int more;
+    long n;
+    DIR *dir;
+    struct dirent *entry;
+    struct stat st;
+    while (!picked) {
+        dir=opendir(".");
+        if (!dir) { puts("Cannot open saved-track directory."); return 1; }
+        modal_header("SAVED TRACKS / current directory");
+        shown=seen=0;
+        more=0;
+        while ((entry=readdir(dir)) != 0) {
+            if (!sd_track_name(entry->d_name) || stat(entry->d_name,&st) ||
+                !S_ISREG(st.st_mode)) continue;
+            if (seen++ < (unsigned long)page*MOD_PER_PAGE) continue;
+            if (shown==MOD_PER_PAGE) { more=1; break; }
+            strcpy(items[shown++],entry->d_name);
+        }
+        closedir(dir);
+        for (i=0;i<shown;++i) printf(" %2u  %s\n",i+1,items[i]);
+        if (!shown) puts("No saved MOD, VGM, or WAV tracks. Browse to download music.");
+        printf("Number, Q return%s%s: ",more?", N next":"",page?", P prev":"");
+        if (!sd_read_line(input,sizeof(input)) || !strcasecmp(input,"q") || !*input) break;
+        if (more && !strcasecmp(input,"n") && page<65534u) { ++page; continue; }
+        if (page && !strcasecmp(input,"p")) { --page; continue; }
+        n=strtol(input,&end,10);
+        if (*end || n<1 || (unsigned long)n>shown) continue;
+        if (is_module(items[n-1])) mod_play_module(items[n-1]);
+        else if (!strcasecmp(items[n-1]+strlen(items[n-1])-4,".wav")) {
+            if (access(SD_BIN SD_PCM_CMD,X_OK) || access("/dev/dsp",W_OK))
+                puts("PCM player or /dev/dsp is unavailable.");
+            else {
+                puts("S Sound Blaster (8-bit mono PCM WAV)");
+                printf("Choice (Enter cancels): ");
+                if (sd_read_line(input,sizeof(input)) && !strcasecmp(input,"s"))
+                    pick_track('w',items[n-1]);
+            }
+        } else if (mod_vgm(items[n-1])) mod_play(items[n-1]);
+        else puts("Not a complete VGM score.");
+        if (!picked) {
+            printf("Enter to return to saved tracks: ");
+            if (!sd_read_line(input,sizeof(input))) break;
+        }
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -259,10 +343,15 @@ int main(int argc, char **argv)
         mod_play(argv[2]);
         return 0;
     }
-    if (argc!=1) return 1;
+    if (argc==2 && !strcmp(argv[1],"--pick-saved")) {
+        pick_mode=1;
+        return pick_saved();
+    }
+    if (argc==2 && !strcmp(argv[1],"--pick")) pick_mode=1;
+    else if (argc!=1) return 1;
     root=access(SD_BIN SD_MODULE_CMD,X_OK)==0?MOD_ROOT:VGM_ROOT;
     strcpy(url,root);
-    while (!quit) {
+    while (!quit && !picked) {
         if (mod_http(url, tmp, MOD_LIST_MAX)) {
             if (!strcmp(url, root)) return 1;
             mod_back(url);
@@ -273,7 +362,7 @@ int main(int argc, char **argv)
         page = 0;
         *filter = 0;
         newdir = 0;
-        while (!quit && !newdir) {
+        while (!quit && !newdir && !picked) {
             shown = mod_page(listing, url, filter, page, &more);
             printf("Number, /filter, M MOD, V VGM, B back, Q quit%s%s: ",
                    more ? ", N next" : "", page ? ", P previous" : "");
