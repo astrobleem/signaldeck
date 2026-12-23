@@ -70,7 +70,7 @@ static void mod_play(const char *file)
     puts("Installed players that accept this track:");
     for(i=0;i<MOD_PLAYERS;++i) if(available[i]) puts(mod_players[i].label);
     printf("Choice (Enter keeps the file without playing): ");
-    if(!mod_line(answer,sizeof(answer)) || !*answer) return;
+    if(!sd_read_line(answer,sizeof(answer)) || !*answer) return;
     for(i=0;i<MOD_PLAYERS;++i) {
         if(available[i] && !strcasecmp(answer,mod_players[i].key)) break;
     }
@@ -113,7 +113,7 @@ static void mod_play_module(const char *file)
     }
     puts(module_player.label);
     printf("Choice (Enter saves without playing): ");
-    if(!mod_line(answer,sizeof(answer)) || strcasecmp(answer,"s")) return;
+    if(!sd_read_line(answer,sizeof(answer)) || strcasecmp(answer,"s")) return;
     s=mod_run_player(&module_player,file,0);
     if(!s) puts("Playback finished.");
     else puts("Sound Blaster playback failed; saved file kept.");
@@ -125,7 +125,7 @@ static void mod_download(const char *url, enum mod_kind kind)
     const char *save=tmp;
     int unpacked=0;
     printf("Download this track? (y/N) ");
-    if(!mod_line(answer,sizeof(answer)) || strcasecmp(answer,"y")) return;
+    if(!sd_read_line(answer,sizeof(answer)) || strcasecmp(answer,"y")) return;
     if(kind==MOD_VGZ && access("/bin/sdunvgz",X_OK)!=0) {
         puts("VGZ unpacker is not installed (/bin/sdunvgz); download skipped.");
         return;

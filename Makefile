@@ -7,10 +7,10 @@ CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 .PHONY: all clean
 all: signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
 
-signaldeck: signaldeck.c
+signaldeck: signaldeck.c deck-line.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ signaldeck.c
 
-sdmodland: sdmodland.c modland-http.inc modland-play.inc
+sdmodland: sdmodland.c modland-http.inc modland-play.inc deck-line.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodland.c
 
 sdunvgz: sdunvgz.c vgz.c vgz.h

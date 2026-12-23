@@ -47,18 +47,7 @@ static int yes_file(const char *s, int x)
     return !stat(s,&st) && S_ISREG(st.st_mode) && (!x || !access(s,X_OK));
 }
 
-static int read_line(char *s, unsigned n)
-{
-    char c;
-    unsigned i=0;
-    int r;
-    fflush(stdout);
-    while ((r=(int)read(0,&c,1))>0 && c!='\n') {
-        if (i+1<n && c!='\r') s[i++]=c;
-    }
-    s[i]=0;
-    return i || r>0;
-}
+#include "deck-line.h"
 
 static int contains(const char *s,const char *word)
 {
@@ -190,12 +179,12 @@ int main(int argc,char **argv)
         if (!online && !local) puts("  No music sources are installed.");
         puts("  Q  Quit");
         printf("Choose: ");
-        if (!read_line(input,sizeof(input))) return 0;
+        if (!sd_read_line(input,sizeof(input))) return 0;
         switch (tolower((unsigned char)*input)) {
         case 'b': browse(); break;
         case 'p':
             printf("Saved track filename (Enter goes back): ");
-            if(!read_line(input,sizeof(input))) return 0;
+            if(!sd_read_line(input,sizeof(input))) return 0;
             if(*input) play(input);
             break;
 #ifdef SD_CARD_FM
@@ -208,11 +197,11 @@ int main(int argc,char **argv)
             if (!local) { puts("No bundled songs are installed."); break; }
             if (tolower((unsigned char)*input)=='f') {
                 printf("Search: ");
-                if (!read_line(input,sizeof(input))) return 0;
+                if (!sd_read_line(input,sizeof(input))) return 0;
             } else *input=0;
             if (!catalog(input,0,1)) { puts("No matches."); break; }
             printf("Choose a song by its code (Enter goes back): ");
-            if (!read_line(input,sizeof(input))) return 0;
+            if (!sd_read_line(input,sizeof(input))) return 0;
             if (*input) play(input);
             break;
         case 'q': return 0;

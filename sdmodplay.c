@@ -16,6 +16,7 @@
 #define RATE 11025
 #define CACHE 1024
 #define BLOCK 4096
+#define MIX_RUN 256
 #define PERIOD_MIN 108
 #define PERIOD_MAX 907
 #define FILE_MAX (512UL * 1024UL)
@@ -40,6 +41,7 @@ static struct sample samples[32];
 static struct voice voices[4];
 static unsigned char header[1084], pattern[1024], out[BLOCK];
 static unsigned char orderlist[128];
+static int mixbuf[MIX_RUN];
 static unsigned songlen, order, row, speed=6, tempo=125, rate=RATE;
 static unsigned jump, nextrow, pattern_delay;
 static int loaded=-1, fd, failed;
@@ -266,30 +268,79 @@ static int refill(struct voice *v,const struct sample *s)
     return 1;
 }
 
-static unsigned char mix(void)
+/* Samples at or beyond a loop/cache end belong to the next run.
+ * Include the frame which advances across the boundary, not the next frame. */
+static unsigned run_frames(unsigned count,unsigned room,unsigned fraction,unsigned step)
 {
-    unsigned i, advance;
-    int a=0;
-    for(i=0;i<4;++i) {
-        struct voice *v=&voices[i];
-        const struct sample *s=&samples[v->playing];
-        unsigned limit=s->end?s->end:s->length;
-        if(!v->playing) continue;
-        if(v->pos>=limit) {v->playing=0;continue;}
-        if(v->volume) {
-            if((unsigned)(v->pos-v->cache_start)>=v->cache_count && !refill(v,s))
-                return 128;
-            a+=v->cache[v->pos-v->cache_start]*v->volume;
-        }
-        advance=v->fraction+v->step;
-        v->fraction=advance&255;
-        advance>>=8;
-        if(advance>=limit-v->pos) {
-            if(!s->end) {v->playing=0;continue;}
-            v->pos=s->start+(advance-(limit-v->pos))%(s->end-s->start);
-        } else v->pos+=advance;
+    if (step && (((unsigned long)(count-1)*step+fraction)>>8)>=room) {
+        unsigned long reach=((unsigned long)room<<8)-fraction;
+        return (unsigned)((reach+step-1)/step);
     }
-    return (unsigned char)(128+(a>>8));
+    return count;
+}
+
+/* Mix one bounded run from each voice. Bounds/refills stay outside the
+ * per-output loop; the same eight fraction bits and signed sum are kept. */
+static void mix_voice(struct voice *v,int *out,unsigned count)
+{
+    unsigned at=0;
+    while(at<count && v->playing && !stopped) {
+        const struct sample *s=&samples[v->playing];
+        unsigned pos=v->pos, limit=s->end?s->end:s->length, room,n,advance;
+        unsigned fraction=v->fraction, step=v->step;
+        if(pos>=limit) {v->playing=0;break;}
+        room=limit-pos;
+        if(v->volume) {
+            unsigned off=pos-v->cache_start;
+            unsigned next=0;
+            int *dst=out+at, *end;
+            const signed char *src;
+            int volume=v->volume;
+            if(off>=v->cache_count) {
+                if(!refill(v,s)) return;
+                off=pos-v->cache_start;
+            }
+            if(v->cache_count-off<room) room=v->cache_count-off;
+            n=run_frames(count-at,room,fraction,step);
+            src=v->cache+off;
+            end=dst+n;
+            do {
+                unsigned f=fraction+step;
+                *dst+++=src[next]*volume;
+                fraction=f&255;
+                next+=f>>8;
+            } while(dst<end);
+            advance=next;
+        } else {
+            unsigned long f;
+            n=run_frames(count-at,room,fraction,step);
+            f=(unsigned long)n*step+fraction;
+            advance=(unsigned)(f>>8);
+            fraction=(unsigned)f&255;
+        }
+        if(advance>=limit-pos) {
+            if(!s->end) {
+                /* Match the former final active frame's state. */
+                v->pos=pos+(unsigned)(((unsigned long)(n-1)*step+v->fraction)>>8);
+                v->fraction=fraction;
+                v->playing=0;
+                break;
+            }
+            v->pos=s->start+(advance-(limit-pos))%(s->end-s->start);
+        } else v->pos=pos+advance;
+        v->fraction=fraction;
+        at+=n;
+    }
+}
+
+static void mix(unsigned char *out,unsigned n)
+{
+    unsigned i;
+    memset(mixbuf,0,n*sizeof(mixbuf[0]));
+    for(i=0;i<4 && !failed && !stopped;++i)
+        mix_voice(&voices[i],mixbuf,n);
+    for(i=0;i<n;++i)
+        out[i]=(unsigned char)(128+(mixbuf[i]>>8));
 }
 
 static int stream(int dst,unsigned block)
@@ -304,9 +355,15 @@ static int stream(int dst,unsigned block)
                 effects(tick);
                 us=((unsigned long)rate*5*256)/(2U*tempo)+frac;
                 remain=(unsigned)(us>>8);frac=us&255;
-                for(;remain && !stopped && !failed;--remain) {
-                    out[used++]=mix();
-                    ++count;
+                while(remain && !stopped && !failed) {
+                    unsigned chunk=block-used;
+                    if(chunk>remain) chunk=remain;
+                    if(chunk>MIX_RUN) chunk=MIX_RUN;
+                    mix(out+used,chunk);
+                    if(stopped || failed) return 0;
+                    used+=chunk;
+                    remain-=chunk;
+                    count+=chunk;
                     if(used==block) {
                         n=write(dst,out,used);
                         if(n!=(int)used) return 0;

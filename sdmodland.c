@@ -186,20 +186,7 @@ static int mod_publish(const char *tmp, const char *ext, char file[13])
     return ok;
 }
 
-static int mod_line(char *buffer, unsigned size)
-{
-    char *newline;
-    int ch;
-    fflush(stdout);
-    if (!fgets(buffer, size, stdin)) return 0;
-    newline = strpbrk(buffer, "\r\n");
-    if (newline) *newline = 0;
-    else {
-        while ((ch = getchar()) != EOF && ch != '\n') ;
-        *buffer = 0;
-    }
-    return 1;
-}
+#include "deck-line.h"
 
 #include "modland-play.inc"
 
@@ -253,7 +240,6 @@ int main(int argc, char **argv)
     long n;
     FILE *listing;
 
-    setvbuf(stdin, 0, _IONBF, 0);
     if (argc==3 && !strcmp(argv[1],"--play")) {
         if (is_module(argv[2])) {mod_play_module(argv[2]);return 0;}
         if (!mod_vgm(argv[2])) {
@@ -281,7 +267,7 @@ int main(int argc, char **argv)
             shown = mod_page(listing, url, filter, page, &more);
             printf("Number, /filter, M MOD, V VGM, B back, Q quit%s%s: ",
                    more ? ", N next" : "", page ? ", P previous" : "");
-            if (!mod_line(line, sizeof(line)) || !strcasecmp(line, "q"))
+            if (!sd_read_line(line, sizeof(line)) || !strcasecmp(line, "q"))
                 quit = 1;
             else if (!strcasecmp(line, "b")) {
                 if (!strcmp(url, root)) quit = 1;
