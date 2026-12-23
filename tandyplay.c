@@ -3,6 +3,7 @@
  * before any hardware access; see stream.inc for the streaming core. */
 #define MAX_FILE (512UL * 1024UL)
 #define MAX_SAMPLES (600UL * 44100UL)
+#include "sd-paths.h"
 #include "stream.inc"
 #define FADE_PSG
 #include "fade.inc"
@@ -98,7 +99,7 @@ int main(int argc, char **argv)
     n = loops_arg(argc, argv, 2);
     a = 2 + (n > 0 ? n : 0);
     if (n < 0 || argc != a + 1 || (!check && strcmp(argv[1], "--tandy-ex"))) {
-        fputs("Usage: tandyplay --tandy-ex|--check [--loops N] FILE.VGM (idle Tandy 1000 EX PSG)\n", stderr);
+        fputs("Usage: " SD_TANDY_CMD " --tandy-ex|--check [--loops N] FILE.VGM (idle Tandy 1000 EX PSG)\n", stderr);
         return 2;
     }
     path = argv[a];

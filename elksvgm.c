@@ -4,6 +4,7 @@
  * and unrelated voices/GPIO directions preserved. No IRQ, timer,
  * prescaler, envelope, data blocks, or loop replay. */
 
+#include "sd-paths.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -758,7 +759,7 @@ static const char *delegate_track(const char *path)
             }
         }
         args[0] = pcm ? "/bin/sbpcm" : pcstream ? "/bin/26kplay" :
-                  tstream ? "/bin/tandyplay" : "/bin/opl2play";
+                  tstream ? SD_BIN SD_TANDY_CMD : "/bin/opl2play";
         args[1] = pcm ? (char *)path : pcstream ? "--pc98-26k" :
                   tstream ? "--tandy-ex" : "--adlib-388";
         if (STREAMING && advance) {

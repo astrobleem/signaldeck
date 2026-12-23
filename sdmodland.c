@@ -15,6 +15,8 @@
 #include <sys/wait.h>
 #include <arpa/inet.h>
 
+#include "sd-paths.h"
+
 #ifndef SD_MOD_HOST
 #define SD_MOD_HOST "ftp.modland.com"
 #endif
@@ -250,7 +252,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc!=1) return 1;
-    root=access("/bin/sdmodplay",X_OK)==0?MOD_ROOT:VGM_ROOT;
+    root=access(SD_BIN SD_MODULE_CMD,X_OK)==0?MOD_ROOT:VGM_ROOT;
     strcpy(url,root);
     while (!quit) {
         if (mod_http(url, tmp, MOD_LIST_MAX)) {

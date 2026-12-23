@@ -4,38 +4,51 @@ ELKS ?= ../../
 CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
-.PHONY: all clean
-all: signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
+BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
+ifeq ($(EPT_83),1)
+CPPFLAGS += -DSD_EPT_83
+OUT = ept83/
+endif
 
-signaldeck: signaldeck.c deck-line.h
+.PHONY: all clean
+all: $(addprefix $(OUT),$(BINS))
+
+ifeq ($(EPT_83),1)
+$(addprefix $(OUT),$(BINS)): | ept83
+ept83:
+	mkdir -p $@
+endif
+
+$(OUT)signaldeck: signaldeck.c deck-line.h sd-paths.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ signaldeck.c
 
-sdmodland: sdmodland.c modland-http.inc modland-play.inc deck-line.h
+$(OUT)sdmodland: sdmodland.c modland-http.inc modland-play.inc deck-line.h sd-paths.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodland.c
 
-sdunvgz: sdunvgz.c vgz.c vgz.h
+$(OUT)sdunvgz: sdunvgz.c vgz.c vgz.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -maout-stack=6144 -o $@ sdunvgz.c vgz.c
 
-sdmodplay: sdmodplay.c
+$(OUT)sdmodplay: sdmodplay.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sdmodplay.c
 
-sdpcspk: pcspeaker-vgm.c stream.inc ptime.inc status.inc status.h
+$(OUT)sdpcspk: pcspeaker-vgm.c stream.inc ptime.inc status.inc status.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ pcspeaker-vgm.c
 
-elksvgm: elksvgm.c ui.inc ptime.inc status.h
+$(OUT)elksvgm: elksvgm.c ui.inc ptime.inc status.h sd-paths.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ elksvgm.c
 
-sbpcm: sbpcm.c sbpcm-main.c sbpcm.h
+$(OUT)sbpcm: sbpcm.c sbpcm-main.c sbpcm.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ sbpcm.c sbpcm-main.c
 
-opl2play: opl2play.c
+$(OUT)opl2play: opl2play.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ opl2play.c
 
-26kplay: 26kplay.c stream.inc ptime.inc fade.inc overlay.inc status.inc status.h
+$(OUT)26kplay: 26kplay.c stream.inc ptime.inc fade.inc overlay.inc status.inc status.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ 26kplay.c
 
-tandyplay: tandyplay.c stream.inc ptime.inc fade.inc status.inc status.h
+$(OUT)tandyplay: tandyplay.c stream.inc ptime.inc fade.inc status.inc status.h sd-paths.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tandyplay.c
 
 clean:
-	rm -f signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
+	rm -f $(BINS) $(addprefix ept83/,$(BINS))
+	-rmdir ept83 2>/dev/null

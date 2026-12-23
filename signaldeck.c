@@ -8,13 +8,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
-#ifndef SD_BIN
-#define SD_BIN "/bin/"
-#endif
-#ifndef SD_MUSIC
-#define SD_MUSIC "/lib/signaldeck/"
-#endif
-#define ONLINE SD_BIN "sdmodland"
+#include "sd-paths.h"
+
+#define ONLINE SD_BIN SD_BROWSER_CMD
 #define PLAYER SD_BIN "elksvgm"
 #define LOCAL SD_BIN "decklocal"
 #define CATALOG SD_MUSIC "local.tsv"
@@ -166,7 +162,7 @@ int main(int argc,char **argv)
             return run(SD_BIN "oplplay","--adlib-388",SD_MUSIC "springfm.vgm",0);
         if (!strcmp(argv[1],"speaker") && music_exists("SPRINGC.PCS") && yes_file(PLAYER,1))
             return run(PLAYER,"--deck","--pc-speaker",SD_MUSIC "SPRINGC.PCS");
-        puts("Run signaldeck to open the music menu.");
+        puts("Run " SD_MENU_CMD " to open the music menu.");
         return 1;
     }
     for (;;) {

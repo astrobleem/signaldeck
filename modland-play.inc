@@ -24,7 +24,7 @@ struct mod_player {
 
 static const struct mod_player mod_players[] = {
     {"f","F OPL2/FM","/bin/opl2play","--adlib-388"},
-    {"t","T Tandy PSG","/bin/tandyplay","--tandy-ex"},
+    {"t","T Tandy PSG",SD_BIN SD_TANDY_CMD,"--tandy-ex"},
     {"p","P PC-98 26K","/bin/26kplay","--pc98-26k"},
     {"s","S PC speaker (one voice)","/bin/sdpcspk","--speaker"}
 };
@@ -86,7 +86,7 @@ static void mod_play(const char *file)
 }
 
 static const struct mod_player module_player={
-    "s","S Sound Blaster (real-time MOD)","/bin/sdmodplay","--sb"
+    "s","S Sound Blaster (real-time MOD)",SD_BIN SD_MODULE_CMD,"--sb"
 };
 
 static int is_module(const char *file)
@@ -141,12 +141,12 @@ static void mod_download(const char *url, enum mod_kind kind)
     }
     if(kind==MOD_MODULE) {
         if(mod_publish(save,"mod",dest)) {
-            printf("Saved %s. Replay: signaldeck play %s\n",dest,dest);
+            printf("Saved %s. Replay: " SD_MENU_CMD " play %s\n",dest,dest);
             mod_play_module(dest);
         } else puts("Could not save a new TRACKnnn.MOD file.");
     } else if(!mod_vgm(save)) puts("Not a complete VGM score; nothing saved.");
     else if(mod_publish(save,"vgm",dest)) {
-        printf("Saved %s. Replay: signaldeck play %s\n",dest,dest);
+        printf("Saved %s. Replay: " SD_MENU_CMD " play %s\n",dest,dest);
         mod_play(dest);
     } else puts("Could not save a new TRACKnnn.VGM file.");
 out:
