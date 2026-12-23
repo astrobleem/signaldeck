@@ -1,9 +1,23 @@
 # Signal Deck for ELKS
 
-EPT installs these FAT 8.3-compatible names: `sigdeck`, `sdmland`,
-`sdmodply`, and `tandyply`. To add an optional local catalog, create
-`/lib/sigdeck`. The manual-build names below are unchanged. Build the EPT
-profile with `make EPT_83=1` (output in `ept83/`).
+## Install with EPT
+
+The [SignalDeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
+is in EPT's main branch. It is a nightly-only package. Once it appears in
+`ept list -n`, with ELKS networking running, install and launch it:
+
+```sh
+ept install -n signaldeck
+sigdeck
+```
+
+EPT installs ten executables, using FAT 8.3-compatible names. The menu,
+Modland browser, MOD player and Tandy player are `sigdeck`, `sdmland`,
+`sdmodply` and `tandyply`, respectively. To add an optional local catalog,
+create `/lib/sigdeck`. The manual-build names below are unchanged. Build
+the EPT profile with `make EPT_83=1` (output in `ept83/`).
+
+## Manual build and usage
 
 Run `signaldeck` to open the text-mode music menu. It only shows browsing
 and bundled-song options that are installed. Online browsing, when installed,
