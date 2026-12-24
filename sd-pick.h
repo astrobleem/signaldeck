@@ -23,4 +23,13 @@ static int sd_track_name(const char *s)
     return !strcasecmp(s+n, ".mod") || !strcasecmp(s+n, ".vgm") ||
            !strcasecmp(s+n, ".wav") || !strcasecmp(s+n, ".mid");
 }
+
+/* A matching, local sample bank. Never fetch or create it implicitly. */
+static __inline__ int sd_gus_bank(const char *file,char *out,unsigned capacity)
+{
+    unsigned n=strlen(file);
+    if(n<5||strcasecmp(file+n-4,".mid")||n>=capacity)return 0;
+    memcpy(out,file,n-3);memcpy(out+n-3,"gfb",4);
+    return 1;
+}
 #endif

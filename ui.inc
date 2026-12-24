@@ -125,18 +125,19 @@ static int wide(void)
 /* Four PSG rows (3 tones + noise) for the Tandy direct and stream modes. */
 static int psg_rows(void)
 {
-    return psg || tstream || (midi&&!fm_midi);
+    return psg || tstream || (midi&&!fm_midi&&!gus_midi);
 }
 
 static unsigned int meter_cells(unsigned int i, unsigned int value)
 {
+    if(gus_midi)return (value*BAR_CELLS)/20;
     if(fm_midi)return (value*BAR_CELLS)/3;
     return speaker || psg_rows() || i >= 3 ? (value * BAR_CELLS + 7) / 15 : (value * BAR_CELLS) / 4;
 }
 
 static unsigned int meter_count(void)
 {
-    return speaker ? 1 : psg_rows() ? 4 : wide() ? 6 : 3;
+    return speaker || gus_midi ? 1 : psg_rows() ? 4 : wide() ? 6 : 3;
 }
 
 /* Called once per 10 Hz repaint, before drawing. */
@@ -187,7 +188,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
         if (force) {
             cursor(y, 4);
             fputs(C_AQUA, stdout);
-            field(speaker ? "VOICE" : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
+            field(gus_midi ? "VOICES" : speaker ? "VOICE" : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
             cursor(y, 17);
             fputs(C_RESET "[", stdout);
             cursor(y, 18 + BAR_CELLS);
@@ -293,7 +294,7 @@ static void dashboard(void)
           module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
           pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
-                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
+                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
     cursor(7, 4);
     fputs(C_RESET, stdout);
     field(!count ? "No track selected" : title[0] ? title : base(files[selected]), 44);
@@ -333,10 +334,10 @@ static void dashboard(void)
         update_meters(1);
         if (!wide()) {
             cursor(20, 4);
-            fputs(C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
+            fputs(gus_midi? C_AQUA "Active GF1 voices, not audio level." C_RESET : C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
         } else {
             cursor(24, 2);
-            fputs(C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
+            fputs(gus_midi? C_AQUA "Active GF1 voices, not audio level." C_RESET : C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
         }
     }
     footer();

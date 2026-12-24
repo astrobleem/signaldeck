@@ -11,6 +11,7 @@ int main(void)
     unsigned i;
     for (i=0;ok[i];++i) assert(sd_track_name(ok[i]));
     for (i=0;bad[i];++i) assert(!sd_track_name(bad[i]));
+    {char b[13];assert(sd_gus_bank("side.mid",b,sizeof(b))&&!strcmp(b,"side.gfb"));assert(!sd_gus_bank("side.mod",b,sizeof(b)));assert(!sd_gus_bank("side.mid",b,5));}
     assert(sizeof(struct sd_pick)==14);
     return 0;
 }

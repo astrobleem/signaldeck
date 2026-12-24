@@ -44,9 +44,21 @@ static void on_signal(int sig) { (void)sig; stopped=1; }
 static unsigned int cache_seg;
 static unsigned char cache_buf[1024];
 
-static void far_copy(int to_far,unsigned long off,unsigned char *buf,unsigned n)
+/* Merged channel messages in optional 8 KiB far blocks. This uses only
+ * original file events in original order, not a prerendered sound stream.
+ * The parser still validates all source events before any port access. */
+#define EVENT_SHIFT 10
+#define EVENT_BLOCK (1U << EVENT_SHIFT)
+#define EVENT_BYTES 8U
+#define EVENT_PAGES 64U
+static unsigned int event_seg[EVENT_PAGES],event_pages,event_count,event_pos;
+static unsigned char event_cache_ok=1;
+static unsigned char event_bytes[EVENT_BYTES];
+
+
+static void far_at(int to_far,unsigned int base,unsigned long off,unsigned char *buf,unsigned n)
 {
-    unsigned int seg=cache_seg+(unsigned int)(off>>4);
+    unsigned int seg=base+(unsigned int)(off>>4);
     unsigned int o=(unsigned int)off&15;
     if(to_far)
         asm volatile ("push %%es\n\tmov %%ax,%%es\n\tcld\n\trep movsb\n\tpop %%es"
@@ -55,6 +67,50 @@ static void far_copy(int to_far,unsigned long off,unsigned char *buf,unsigned n)
         asm volatile ("push %%ds\n\tpush %%es\n\tpush %%ds\n\tpop %%es\n\t"
                       "mov %%ax,%%ds\n\tcld\n\trep movsb\n\tpop %%es\n\tpop %%ds"
                       : "+S" (o), "+D" (buf), "+c" (n) : "a" (seg) : "memory");
+}
+static void far_copy(int to_far,unsigned long off,unsigned char *buf,unsigned n)
+{
+    far_at(to_far,cache_seg,off,buf,n);
+}
+static void release_events(void)
+{
+    unsigned i;
+    for(i=0;i<event_pages;i++)
+        fmemfree((void __far *)((unsigned long)event_seg[i]<<16));
+    event_pages=event_count=event_pos=0;
+    event_cache_ok=0;
+}
+static void cache_event(const SMF_EVENT *e)
+{
+    unsigned page,offset;
+    void __far *m;
+    if(!event_cache_ok)return;
+    page=event_count>>EVENT_SHIFT;
+    offset=(event_count&(EVENT_BLOCK-1))*EVENT_BYTES;
+    if(page>=EVENT_PAGES){release_events();return;}
+    if(page==event_pages){
+        m=fmemalloc(EVENT_BLOCK*EVENT_BYTES);
+        if(!m){release_events();return;}
+        event_seg[event_pages++]=(unsigned int)((unsigned long)m>>16);
+    }
+    put32(event_bytes,(unsigned long)e->ms);
+    event_bytes[4]=e->status;event_bytes[5]=e->data1;event_bytes[6]=e->data2;
+    event_bytes[7]=e->length;
+    far_at(1,event_seg[page],offset,event_bytes,EVENT_BYTES);
+    ++event_count;
+}
+static int cached_next(SMF_EVENT *e)
+{
+    unsigned page,offset;
+    if(event_pos==event_count)return 0;
+    page=event_pos>>EVENT_SHIFT;
+    offset=(event_pos&(EVENT_BLOCK-1))*EVENT_BYTES;
+    far_at(0,event_seg[page],offset,event_bytes,EVENT_BYTES);
+    e->ms=(SMF_ULONG)event_bytes[0]|((SMF_ULONG)event_bytes[1]<<8)|
+          ((SMF_ULONG)event_bytes[2]<<16)|((SMF_ULONG)event_bytes[3]<<24);
+    e->status=event_bytes[4];e->data1=event_bytes[5];e->data2=event_bytes[6];
+    e->length=event_bytes[7];e->tick=0;e->track=0;
+    ++event_pos;return 1;
 }
 static void release_cache(void)
 {
@@ -189,7 +245,11 @@ static LTP_U32 msg(const SMF_EVENT *e)
 static int admit(const SMF_EVENT *e)
 {
     LTP_U32 m=msg(e);
-    return fm || MSSkipMessage(m)||MSValidMessage(m,2);
+    int ok=fm || MSSkipMessage(m)||MSValidMessage(m,2);
+#ifndef MIDI_HOST
+    if(ok)cache_event(e);
+#endif
+    return ok;
 }
 static int event(const SMF_EVENT *e,int play)
 {
@@ -218,6 +278,13 @@ static long elapsed_ms(void)
     return sec*1000L+(now.tv_usec-start.tv_usec)/1000L;
 }
 
+static int next_event(SMF_EVENT *e)
+{
+#ifndef MIDI_HOST
+    if(event_cache_ok)return cached_next(e);
+#endif
+    return smf_next(e);
+}
 static int perform(int play,unsigned bank)
 {
     SMF_EVENT e;
@@ -227,8 +294,12 @@ static int perform(int play,unsigned bank)
     long now;
     MSReset(&synth);MSSpeakerMode(&synth,2);MSBank(&synth,bank);
     accepted=skipped=writes=0;
+#ifndef MIDI_HOST
+    event_pos=0;
+    if(!event_cache_ok)
+#endif
     if(!smf_rewind())return 1;
-    r=smf_next(&e);
+    r=next_event(&e);
     if(r<0)return 1;
     if(fm)FMReset(fm_write,play);
     if(play){
@@ -267,7 +338,7 @@ static int perform(int play,unsigned bank)
             if(!fm)MSRender(&synth,group);
             do{
                 if(!event(&e,play))return 1;
-                r=smf_next(&e);
+                r=next_event(&e);
                 if(r<0)return 1;
             }while(r>0 && e.ms==group && !stopped);
             render(group,play);
@@ -354,7 +425,14 @@ int main(int argc,char **argv)
         result=4;goto done;
     }
 #endif
+#ifndef MIDI_HOST
+    if(event_cache_ok && event_count!=smf_event_count())release_events();
+    if(event_cache_ok)release_cache();
+#endif
     if(stopped){result=3;goto done;}
+#ifndef MIDI_HOST
+    if(!check)printf("%s MIDI timeline.\n",event_cache_ok?"Cached merged":"Streaming");
+#endif
     if(!check){
         if(fm)puts("Playing MIDI through OPL2 at 388h. Ctrl+C stops.");
         else printf("Playing MIDI through Tandy PSG (%s bank). Ctrl+C stops.\n",bank?"Chamber":"Default");
@@ -364,7 +442,7 @@ int main(int argc,char **argv)
     if(result && touched)mute(1);
 done:
 #ifndef MIDI_HOST
-    release_cache();
+    release_events();release_cache();
 #endif
     smf_close();close(fd);return result;
 }

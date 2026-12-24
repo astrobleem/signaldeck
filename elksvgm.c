@@ -28,7 +28,7 @@
 static unsigned char image[MAX_FILE + 1];
 static volatile unsigned char stopped, signal_stop;
 static unsigned char touched, psg, pcm, opl, ssg, pcstream, tstream;
-static unsigned char unified, module, speaker, midi, chamber, fm_midi;
+static unsigned char unified, module, speaker, midi, chamber, fm_midi, gus_midi;
 static unsigned char advance;      /* 0 once, 1 next track, 2 repeat all */
 #define STREAMING (pcstream || tstream || speaker || midi)
 #define DELEGATED (pcm || opl || module || STREAMING)
@@ -731,6 +731,10 @@ static const char *delegate_track(const char *path)
     pid_t child, got;
     int status, signaled = 0, pipefd[2] = {-1, -1};
 
+    char bank[96];
+    struct stat bst;
+    if(gus_midi&&(!sd_gus_bank(path,bank,sizeof(bank))||stat(bank,&bst)||!S_ISREG(bst.st_mode)||access(bank,R_OK)))
+        return "Matching GF1 bank missing";
     stream_ready_next = 0;
     if (STREAMING && !pipe(pipefd) &&
         fcntl(pipefd[0], F_SETFL, fcntl(pipefd[0], F_GETFL) | O_NONBLOCK) < 0) {
@@ -769,6 +773,7 @@ static const char *delegate_track(const char *path)
                 close(pipefd[1]);
             }
         }
+        if(gus_midi){execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,path,bank,(char *)0);_exit(127);}
         args[0] = pcm ? SD_BIN SD_PCM_CMD : module ? SD_BIN SD_MODULE_CMD :
                   midi ? SD_BIN SD_MIDI_CMD : speaker ? SD_BIN SD_SPEAKER_CMD : pcstream ? SD_BIN SD_PC98_CMD :
                   tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
@@ -824,6 +829,7 @@ static const char *delegate_track(const char *path)
         return 0;
     }
     if (STREAMING) {
+        if(gus_midi){if(status==130&&signaled){stream_ready_next=1;return "Stopped; GF1 voices muted";}return "Gravis GF1 / bank unavailable";}
         if (midi && status == 4) return fm_midi?"OPL2 port not available":"Tandy hardware not detected";
         if (midi && status == 2) return "Unsupported MIDI file";
         if (status == 2)
@@ -863,12 +869,13 @@ static char *queue_paths[LIB_QUEUE];
 
 static void library_mode(void)
 {
-    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=midi=chamber=fm_midi=0;
+    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=midi=chamber=fm_midi=gus_midi=0;
     meters_clear();
     shown=total=0;
     title[0]=0;
     if (!count) { chip="LIBRARY / NO TRACK"; return; }
     switch (queue[selected].mode) {
+    case 'g': gus_midi=midi=1; chip="GRAVIS / GF1 MIDI"; break;
     case 'o': fm_midi=midi=1; chip="SOUND BLASTER / MIDI"; break;
     case 'c': chamber=1; /* fall through */
     case 'i': midi=1; chip=chamber?"TANDY MIDI / CHAMBER":"TANDY MIDI / DEFAULT"; break;
@@ -890,9 +897,10 @@ static int add_pick(const struct sd_pick *r)
         stat(r->name,&st) || !S_ISREG(st.st_mode)) return 0;
     ext=r->name+strlen(r->name)-4;
     if (r->mode=='m') { if (strcasecmp(ext,".mod")) return 0; }
-    else if (r->mode=='i'||r->mode=='c'||r->mode=='o') { if (strcasecmp(ext,".mid")) return 0; }
+    else if (r->mode=='i'||r->mode=='c'||r->mode=='o'||r->mode=='g') { if (strcasecmp(ext,".mid")) return 0; }
     else if (r->mode=='w') { if (strcasecmp(ext,".wav")) return 0; }
     else if (!strchr("stpf",r->mode) || !r->mode || strcasecmp(ext,".vgm")) return 0;
+    if(r->mode=='g'){char bank[13];if(!sd_gus_bank(r->name,bank,sizeof(bank))||stat(bank,&st)||!S_ISREG(st.st_mode)||access(bank,R_OK))return 0;}
     for (i=0;i<(unsigned)count;++i)
         if (queue[i].mode==r->mode && !strcasecmp(queue[i].name,r->name)) {
             selected=i;
@@ -1019,7 +1027,7 @@ static int run_deck(void)
                 note = pcm || module ? "Streaming to /dev/dsp" :
                        speaker ? "PC speaker / one voice" :
                        opl ? "Direct to OPL2 at 388h" : pcstream ? "Streaming to YM2203" :
-                       midi ? (fm_midi?"MIDI / OPL2 at 388h":"MIDI / Tandy PSG") : tstream ? "Streaming to PSG" : "Direct to sound chip";
+                       midi ? (gus_midi?"MIDI / GF1 at 240h":fm_midi?"MIDI / OPL2 at 388h":"MIDI / Tandy PSG") : tstream ? "Streaming to PSG" : "Direct to sound chip";
                 dashboard();
                 d_loops = advance ? loops_n : 0;
                 result = DELEGATED ? delegate_track(files[selected]) : play_vgm();

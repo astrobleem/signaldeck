@@ -59,8 +59,28 @@ An idle FM interface must be explicitly selected; a responding port is not
 proof that a sound card is present. Use real-mode IBM PC ELKS. A Sound Blaster
 DSP-only configuration, including a PicoGUS in GUS mode, cannot provide FM at
 388h. This backend is distinct from MOD/PCM and does not require /dev/dsp.
-Gravis GF1 MIDI rendering is not implemented in this build. Existing stable
-EPT 0.1.0 does not include the new MIDI helper.
+### Gravis UltraSound / PicoGUS
+
+Select **G** when a matching local bank exists (for example, `side.mid` and
+`side.gfb`). The native GF1 player uses up to 20 sample voices at roughly
+30.9 kHz, with a 128 KiB bank limit and a reversible memory probe at base 240h. It supports
+velocity layers, looping samples, volume, expression, sustain and pitch bend.
+Its dashboard meter counts active voices, not audio level.
+
+```sh
+playgus --check side.mid side.gfb
+playgus side.mid side.gfb
+```
+
+Use a bank prepared for that MIDI file from a SoundFont you have access to.
+The optional host-side `tools/guspack.py` can prepare a compact bank; it requires
+Python with `mido` and `sf2utils` on the development computer, not ELKS.
+No SoundFont or general-purpose sample bank is included. The helper rejects
+unsupported or oversized banks before playback. Native ELKS/QEMU playback
+and stop were tested; physical GF1/PicoGUS MIDI testing is pending.
+
+Existing stable EPT 0.1.0 does not include the new MIDI helpers. Build the
+current source to try them.
 
 ## Install with EPT
 

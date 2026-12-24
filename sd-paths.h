@@ -41,6 +41,7 @@
 #define SD_OPL_CMD "opl2play"
 #define SD_PC98_CMD "26kplay"
 #endif
+#define SD_GUS_CMD "playgus"
 #ifndef SD_MUSIC
 #define SD_MUSIC SD_DEFAULT_MUSIC
 #endif

@@ -140,38 +140,56 @@ static int is_midi(const char *file)
     return n>=4 && !strcasecmp(file+n-4,".mid");
 }
 
-static void mod_play_midi(const char *file)
+static int gus_bank_ready(const char *file,char *bank,unsigned capacity)
 {
-    char answer[12];
+    struct stat st;
+    return sd_gus_bank(file,bank,capacity)&&!stat(bank,&st)&&S_ISREG(st.st_mode)&&!access(bank,R_OK);
+}
+static int midi_run(const char *file,char mode,const char *bank,int check)
+{
     int pid,status,got;
-    if(access(midi_player.helper,X_OK)!=0) {
-        puts("MIDI playback is not installed; saved file kept.");
-        return;
-    }
-    if(mod_run_player(&midi_player,file,1)!=0) {
-        puts("Unsupported or damaged MIDI file; saved file kept.");
-        return;
-    }
-    puts(midi_player.label);
-    puts(midi_chamber.label);
-    puts(midi_opl.label);
-    printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
-    if(!sd_read_line(answer,sizeof(answer))) return;
-    if(strcasecmp(answer,"t") && strcasecmp(answer,"c") && strcasecmp(answer,"f")) return;
-    if(pick_mode){pick_track(!strcasecmp(answer,"f")?'o':!strcasecmp(answer,"c")?'c':'i',file);return;}
     pid=(int)fork();
     if(!pid){
-        if(!strcasecmp(answer,"c"))
+        if(check){
+            int fd=open("/dev/null",O_WRONLY);
+            if(fd<0||dup2(fd,STDOUT_FILENO)<0||dup2(fd,STDERR_FILENO)<0)_exit(127);
+            if(fd>STDERR_FILENO)close(fd);
+        }
+        if(mode=='g'){
+            if(check)execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,"--check",file,bank,(char *)0);
+            else execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,file,bank,(char *)0);
+        }else if(check){
+            if(mode=='f')execl(midi_opl.helper,midi_opl.helper,"--check","--adlib-388",file,(char *)0);
+            else if(mode=='c')execl(midi_player.helper,midi_player.helper,"--check","--chamber",file,(char *)0);
+            else execl(midi_player.helper,midi_player.helper,"--check",file,(char *)0);
+        }else if(mode=='c'){
             execl(midi_player.helper,midi_player.helper,"--tandy-ex","--chamber",file,(char *)0);
-        else if(!strcasecmp(answer,"f"))
-            execl(midi_opl.helper,midi_opl.helper,midi_opl.mode,file,(char *)0);
+        }else if(mode=='f')execl(midi_opl.helper,midi_opl.helper,midi_opl.mode,file,(char *)0);
         else execl(midi_player.helper,midi_player.helper,"--tandy-ex",file,(char *)0);
         _exit(127);
     }
-    if(pid<0){puts("Cannot start MIDI player.");return;}
+    if(pid<0)return 1;
     do{got=(int)waitpid(pid,&status,0);}while(got<0&&errno==EINTR);
-    if(got<0||!WIFEXITED(status)||WEXITSTATUS(status))
-        puts("MIDI playback stopped or unavailable.");
+    return got<0||!WIFEXITED(status)||WEXITSTATUS(status);
+}
+static void mod_play_midi(const char *file)
+{
+    char answer[12],bank[96],mode;
+    int midok=!access(midi_player.helper,X_OK);
+    int gusok=!access(SD_BIN SD_GUS_CMD,X_OK)&&gus_bank_ready(file,bank,sizeof(bank));
+    if(midok){puts(midi_player.label);puts(midi_chamber.label);puts(midi_opl.label);}
+    if(gusok)puts("G Gravis GF1 wavetable (MIDI, matching local bank)");
+    else if(!access(SD_BIN SD_GUS_CMD,X_OK))puts("Gravis: matching .GFB sample bank missing.");
+    if(!midok&&!gusok){puts("No compatible MIDI player/bank installed; file kept.");return;}
+    printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
+    if(!sd_read_line(answer,sizeof(answer))||strlen(answer)!=1)return;
+    mode=tolower((unsigned char)answer[0]);
+    if(!((midok&&strchr("tcf",mode))||(gusok&&mode=='g')))return;
+    if(midi_run(file,mode,bank,1)){
+        puts(mode=='g'?"MIDI or matching GF1 bank unsupported/damaged; file kept.":"Unsupported or damaged MIDI file; saved file kept.");return;
+    }
+    if(pick_mode){pick_track(mode=='f'?'o':mode=='c'?'c':mode=='g'?'g':'i',file);return;}
+    if(midi_run(file,mode,bank,0))puts("MIDI playback stopped or unavailable.");
 }
 
 static void mod_download(const char *url, enum mod_kind kind)
