@@ -25,8 +25,8 @@ printf 'b\nf\nBlondie\ncallme\nl\n\nq\n' | "$t/signaldeck" >"$t/menu"
 grep -q 'Browse online' "$t/menu"
 grep -q 'Call Me (Blondie)' "$t/menu"
 ! grep -Ei 'sweetmix|sweetpsg|ghostscore|elksvgm|decklocal|sdmodland' "$t/menu"
-(cd "$t"; touch track001.vgm; ./signaldeck play track001.vgm)
-printf 'online:\nplay|callme\nonline:--play track001.vgm\n' >"$t/want"
+(cd "$t"; touch track001.vgm arena.mid; ./signaldeck play track001.vgm; ./signaldeck play arena.mid)
+printf 'online:\nplay|callme\nonline:--play track001.vgm\nonline:--play arena.mid\n' >"$t/want"
 cmp "$t/want" "$LOG"
 "$t/signaldeck" --help >"$t/help"
 grep -Fq 'Usage: signaldeck' "$t/help"
@@ -50,8 +50,8 @@ for profile in EPT_83 EPT_NAMES; do
     : >"$LOG"
     printf 'b\nq\n' | "$t/sigdeck" >"$t/menu"
     grep -q 'Browse online' "$t/menu"
-    (cd "$t"; ./sigdeck play track001.vgm)
-    printf 'online:\nonline:--play track001.vgm\n' >"$t/want"
+    (cd "$t"; ./sigdeck play track001.vgm; ./sigdeck play arena.mid)
+    printf 'online:\nonline:--play track001.vgm\nonline:--play arena.mid\n' >"$t/want"
     cmp "$t/want" "$LOG"
 done
 cc -Wall -Wextra -Werror tests/pick-name.c -o "$t/pick-name"

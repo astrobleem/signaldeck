@@ -129,7 +129,7 @@ static int is_download(const char *id)
 
 static int play(const char *id)
 {
-    if (is_download(id) && yes_file(ONLINE,1) && yes_file(id,0))
+    if ((is_download(id) || (strlen(id)>4 && !strcasecmp(id+strlen(id)-4,".mid") && !strchr(id,'/') && !strchr(id,'\\'))) && yes_file(ONLINE,1) && yes_file(id,0))
         return run(ONLINE,"--play",id,0);
     if (yes_file(LOCAL,1) && catalog("",id,0))
         return run(LOCAL,"play",id,0);
@@ -145,7 +145,7 @@ int main(int argc,char **argv)
     int card_fm;
 #endif
     if (sd_show_help(argc, argv,
-        "SignalDeck: Browse Modland and play compatible MOD or VGM tracks.\n"
+        "SignalDeck: Browse Modland and play compatible MOD, MIDI or VGM tracks.\n"
         "Usage: " SD_MENU_CMD " [--text | browse | play TRACK | library | find WORD]\n"
         "Start with no arguments for the full-screen deck: B Browse, L Saved.\n"
         "--text uses the original lightweight menu (also used without a tty).\n"

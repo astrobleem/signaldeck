@@ -8,7 +8,7 @@ struct sd_pick {
     char name[13];
 };
 
-/* A single relative FAT-safe filename, [1..8].[MOD/VGM/WAV]. */
+/* A single relative FAT-safe filename, [1..8].[MOD/VGM/WAV/MID]. */
 static int sd_track_name(const char *s)
 {
     unsigned n = 0;
@@ -21,6 +21,6 @@ static int sd_track_name(const char *s)
     if (!n || s[n] != '.' || strlen(s + n) != 4)
         return 0;
     return !strcasecmp(s+n, ".mod") || !strcasecmp(s+n, ".vgm") ||
-           !strcasecmp(s+n, ".wav");
+           !strcasecmp(s+n, ".wav") || !strcasecmp(s+n, ".mid");
 }
 #endif

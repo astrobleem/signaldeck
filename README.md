@@ -1,12 +1,42 @@
 # Signal Deck for ELKS
 
-Browse tracker music online and play MOD and retro game VGM files on a real
+Browse tracker music online and play MOD, MIDI and retro game VGM files on a real
 16-bit PC. The full-screen, keyboard-driven deck opens directly from the
 ELKS text console. Browse tracks, save them locally, build a play queue and
 play music on your installed sound hardware without a graphical desktop or
 web browser.
 
 ![SignalDeck main dashboard on ELKS with an empty queue and no audio hardware selected](screenshots/deck-elks.png)
+
+## MIDI on the Tandy
+
+SignalDeck can browse local FAT-safe `.MID` files and play them through the
+Tandy EX/HX’s three PSG tone voices and noise channel. In the full-screen
+deck press **L** (Saved), select a MIDI, then choose **T** (Default) or
+**C** (Chamber). Enter plays; S stops and mutes, P/N changes tracks.
+The renderer reuses the original [Tandy Winamp](https://github.com/astrobleem/oemsound-tandy)
+streaming MIDI parser, instrument envelopes and voice allocator. It handles
+SMF format 0/1, PPQN tempo changes, running status, program changes, sustain,
+volume, expression, modulation and pitch bend. Unsupported messages and
+percussion outside the original PSG range are skipped; low notes are octave-folded.
+A three-voice chip is not a General MIDI sample bank. The file is read directly
+with bounded track windows and an optional far-memory cache. No conversion step.
+
+For a manual build, install the `playmidi` helper alongside `sigdeck`,
+`playvgm` and `modbrows` (standard non-EPT name: `midiplay`).
+
+```sh
+playmidi --check arena.mid
+playmidi --tandy-ex arena.mid
+playmidi --tandy-ex --chamber side.mid
+```
+
+The check validates the complete file and models the PSG renderer without
+port access. Playback requires real-mode IBM PC ELKS and a matching Tandy BIOS
+signature. The supported bound is 1 MiB, 16 tracks, 65,000 events and ten minutes.
+Sound Blaster and Gravis MIDI rendering are separate backends and not yet
+part of this Tandy implementation. Existing stable EPT 0.1.0 does not include
+the new MIDI helper.
 
 ## Install with EPT
 
@@ -69,7 +99,7 @@ Press **V** in the browser for supported VGM/VGZ game music, then select
 an offered compatible playback device and return to the queue. Hardware and
 format limits are described below.
 
-## One frontend, ten commands
+## One frontend, eleven commands
 
 Start **`sigdeck`**. It is the frontend for browsing, saving and playing music;
 you do not need to remember or run the separate hardware players. The menu

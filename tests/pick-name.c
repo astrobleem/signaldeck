@@ -4,9 +4,9 @@
 
 int main(void)
 {
-    const char *ok[]={"track001.mod","track999.VGM","x.wav","a-b_C.vgm",0};
+    const char *ok[]={"track001.mod","track999.VGM","x.wav","arena.mid","side.MID","a-b_C.vgm",0};
     const char *bad[]={"","123456789.mod","../song.mod","/x.mod","x\\y.mod",
-                       "song.vgz","song.exe",".mod","x.mod.exe","x;.mod",
+                       "song.vgz","bad.mid.exe","123456789.mid","song.exe",".mod","x.mod.exe","x;.mod",
                        "x\033.mod","abc .mod","a.vg","a..mod",0};
     unsigned i;
     for (i=0;ok[i];++i) assert(sd_track_name(ok[i]));

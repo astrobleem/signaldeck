@@ -292,14 +292,15 @@ static int pick_saved(void)
         }
         closedir(dir);
         for (i=0;i<shown;++i) printf(" %2u  %s\n",i+1,items[i]);
-        if (!shown) puts("No saved MOD, VGM, or WAV tracks. Browse to download music.");
+        if (!shown) puts("No saved MOD, VGM, WAV, or MIDI tracks. Browse to download music.");
         printf("Number, Q return%s%s: ",more?", N next":"",page?", P prev":"");
         if (!sd_read_line(input,sizeof(input)) || !strcasecmp(input,"q") || !*input) break;
         if (more && !strcasecmp(input,"n") && page<65534u) { ++page; continue; }
         if (page && !strcasecmp(input,"p")) { --page; continue; }
         n=strtol(input,&end,10);
         if (*end || n<1 || (unsigned long)n>shown) continue;
-        if (is_module(items[n-1])) mod_play_module(items[n-1]);
+        if (is_midi(items[n-1])) mod_play_midi(items[n-1]);
+        else if (is_module(items[n-1])) mod_play_module(items[n-1]);
         else if (!strcasecmp(items[n-1]+strlen(items[n-1])-4,".wav")) {
             if (access(SD_BIN SD_PCM_CMD,X_OK) || access("/dev/dsp",W_OK))
                 puts("PCM player or /dev/dsp is unavailable.");
@@ -336,6 +337,7 @@ int main(int argc, char **argv)
         "Usually launched from the " SD_MENU_CMD " menu.\n"))
         return 0;
     if (argc==3 && !strcmp(argv[1],"--play")) {
+        if (is_midi(argv[2])) {mod_play_midi(argv[2]);return 0;}
         if (is_module(argv[2])) {mod_play_module(argv[2]);return 0;}
         if (!mod_vgm(argv[2])) {
             puts("Not a complete VGM score.");

@@ -16,6 +16,7 @@
 #define SD_OPL_CMD "playopl2"
 #define SD_PC98_CMD "play26k"
 #define SD_TANDY_CMD "playtand"
+#define SD_MIDI_CMD "playmidi"
 #define SD_DEFAULT_MUSIC "/lib/sigdeck/"
 #else
 #ifdef SD_EPT_83
@@ -23,12 +24,14 @@
 #define SD_BROWSER_CMD "sdmland"
 #define SD_MODULE_CMD "sdmodply"
 #define SD_TANDY_CMD "tandyply"
+#define SD_MIDI_CMD "midiplay"
 #define SD_DEFAULT_MUSIC "/lib/sigdeck/"
 #else
 #define SD_MENU_CMD "signaldeck"
 #define SD_BROWSER_CMD "sdmodland"
 #define SD_MODULE_CMD "sdmodplay"
 #define SD_TANDY_CMD "tandyplay"
+#define SD_MIDI_CMD "midiplay"
 #define SD_DEFAULT_MUSIC "/lib/signaldeck/"
 #endif
 #define SD_VGZ_CMD "sdunvgz"

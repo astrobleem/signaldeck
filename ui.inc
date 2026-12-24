@@ -125,7 +125,7 @@ static int wide(void)
 /* Four PSG rows (3 tones + noise) for the Tandy direct and stream modes. */
 static int psg_rows(void)
 {
-    return psg || tstream;
+    return psg || tstream || midi;
 }
 
 static unsigned int meter_cells(unsigned int i, unsigned int value)
@@ -291,7 +291,7 @@ static void dashboard(void)
           module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
           pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
-                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
+                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? " MIDI / PSG VOICE LEVEL 0-15" : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
     cursor(7, 4);
     fputs(C_RESET, stdout);
     field(!count ? "No track selected" : title[0] ? title : base(files[selected]), 44);

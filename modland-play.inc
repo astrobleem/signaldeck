@@ -123,6 +123,50 @@ static void mod_play_module(const char *file)
     else puts("Sound Blaster playback failed; saved file kept.");
 }
 
+static const struct mod_player midi_player={
+    "t","T Tandy PSG (MIDI, Default bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+static const struct mod_player midi_chamber={
+    "c","C Tandy PSG (MIDI, Chamber bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+
+static int is_midi(const char *file)
+{
+    unsigned n=strlen(file);
+    return n>=4 && !strcasecmp(file+n-4,".mid");
+}
+
+static void mod_play_midi(const char *file)
+{
+    char answer[12];
+    int pid,status,got;
+    if(access(midi_player.helper,X_OK)!=0) {
+        puts("MIDI playback is not installed; saved file kept.");
+        return;
+    }
+    if(mod_run_player(&midi_player,file,1)!=0) {
+        puts("Unsupported or damaged MIDI file; saved file kept.");
+        return;
+    }
+    puts(midi_player.label);
+    puts(midi_chamber.label);
+    printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
+    if(!sd_read_line(answer,sizeof(answer))) return;
+    if(strcasecmp(answer,"t") && strcasecmp(answer,"c")) return;
+    if(pick_mode){pick_track(!strcasecmp(answer,"c")?'c':'i',file);return;}
+    pid=(int)fork();
+    if(!pid){
+        if(!strcasecmp(answer,"c"))
+            execl(midi_player.helper,midi_player.helper,"--tandy-ex","--chamber",file,(char *)0);
+        else execl(midi_player.helper,midi_player.helper,"--tandy-ex",file,(char *)0);
+        _exit(127);
+    }
+    if(pid<0){puts("Cannot start MIDI player.");return;}
+    do{got=(int)waitpid(pid,&status,0);}while(got<0&&errno==EINTR);
+    if(got<0||!WIFEXITED(status)||WEXITSTATUS(status))
+        puts("MIDI playback stopped or unavailable.");
+}
+
 static void mod_download(const char *url, enum mod_kind kind)
 {
     char tmp[13], plain[13], dest[13], answer[12];

@@ -5,8 +5,8 @@ CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
 # EPT_83=1 is the existing recipe; EPT_83=2 opts into the descriptive names.
-OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay
-NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand
+OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay midiplay
+NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand playmidi
 BINS = $(OLD_BINS)
 ifeq ($(EPT_83),1)
 CPPFLAGS += -DSD_EPT_83
@@ -45,6 +45,10 @@ $(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
 $(eval $(call program,opl2play,playopl2,opl2play.c,,))
 $(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h,))
 $(eval $(call program,tandyplay,playtand,tandyplay.c,stream.inc ptime.inc fade.inc status.inc status.h,))
+
+MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C
+MIDI_HDR = $(wildcard midi/*.H) status.inc status.h ptime.inc
+$(eval $(call program,midiplay,playmidi,$(MIDI_SRC),$(MIDI_HDR),-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function))
 
 clean:
 	rm -f $(OLD_BINS) $(addprefix ept83/,$(OLD_BINS)) $(addprefix eptnames/,$(NEW_BINS))
