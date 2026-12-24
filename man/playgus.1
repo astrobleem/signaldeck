@@ -10,7 +10,9 @@ including PicoGUS in GUS mode, configured at base 240h.
 The player uses up to 20 sample voices. Supply the local prepared GFB
 sample bank for the exact MIDI track, with at most 128 KiB of sample data.
 No SoundFont or general-purpose instrument bank is included.
-For the deck, keep the same basename, for example song.mid and song.gfb.
+For the deck, keep the local 8.3 names together in the current directory,
+for example song.mid and song.gfb. Press L in sigdeck, select the MIDI,
+and choose G when the helper and readable bank are available.
 .TP
 .B --check
 Check both files and sample mappings without accessing hardware.

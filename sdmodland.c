@@ -331,10 +331,11 @@ int main(int argc, char **argv)
     FILE *listing;
 
     if (sd_show_help(argc, argv,
-        "Browse and download ProTracker MOD and VGM music from Modland.\n"
+        "Browse Modland for MOD, VGM and VGZ (VGZ needs the unpacker).\n"
         "Usage: " SD_BROWSER_CMD " [--play FILE]\n"
         "Run without arguments to browse (network required), or use --play\n"
-        "to choose a player for a local MOD or VGM. M selects MOD, V selects VGM.\n"
+        "to choose a player for a local MOD, VGM or MID (optional MIDI helper).\n"
+        "M selects MOD, V selects VGM online; no network needed for --play.\n"
         "Usually launched from the " SD_MENU_CMD " menu.\n"))
         return 0;
     if (argc==3 && !strcmp(argv[1],"--play")) {

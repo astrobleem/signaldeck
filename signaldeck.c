@@ -145,9 +145,12 @@ int main(int argc,char **argv)
     int card_fm;
 #endif
     if (sd_show_help(argc, argv,
-        "SignalDeck: Browse Modland and play compatible MOD, MIDI or VGM tracks.\n"
+        "SignalDeck: Browse Modland for MOD, VGM and VGZ music.\n"
         "Usage: " SD_MENU_CMD " [--text | browse | play TRACK | library | find WORD]\n"
         "Start with no arguments for the full-screen deck: B Browse, L Saved.\n"
+        "L lists 8.3 MOD, VGM, WAV and MID files in the current directory.\n"
+        "Enter plays the queued track; S stops. MIDI needs an optional helper.\n"
+        "Optional MIDI helpers: " SD_MIDI_CMD " and " SD_GUS_CMD ". Core EPT omits both.\n"
         "--text uses the original lightweight menu (also used without a tty).\n"
         "SignalDeck selects its installed playback helpers for you.\n"))
         return 0;

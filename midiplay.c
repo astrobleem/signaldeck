@@ -419,8 +419,11 @@ static const char usage_text[]=
     "       " SD_MIDI_CMD " --adlib-388 FILE.MID\n"
     "       " SD_MIDI_CMD " --pc98-26k FILE.MID\n"
     "       " SD_MIDI_CMD " --check [--chamber|--adlib-388|--pc98-26k] FILE.MID\n"
-    "Format 0/1 PPQN, 16 tracks, 1 MiB, 10 minutes. No external instruments.\n"
-    "--check validates and models playback without hardware access.\n";
+    "Format 0/1 PPQN, 16 tracks, 65000 events, 1 MiB, 10 minutes.\n"
+    "No external instruments. --check defaults to Tandy Default PSG and\n"
+    "models the selected renderer without hardware access.\n"
+    "Use real-mode Tandy EX/HX, IBM PC + idle OPL2, or PC-98 + idle 26/K.\n"
+    "Ctrl+C stops playback.\n";
 int main(int argc,char **argv)
 {
     int check,bank=0,result;

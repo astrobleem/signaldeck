@@ -215,7 +215,13 @@ static int perform(void){SMF_EVENT e;int r;struct timeval start;long t,last=0;un
  return !canceled&&r==0&&processed==(unsigned long)smf_event_count();
 }
 int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0;const char *mid,*bank;
- if(argc==2&&!strcmp(argv[1],"--help")){puts("playgus [--check] song.mid song.gfb; real Gravis GF1 at 240h, local matching sample bank.");return 0;}
+ if(argc==2&&!strcmp(argv[1],"--help")){
+  puts("Play MIDI on Gravis GF1 with a local prepared sample bank.\n"
+       "Usage: playgus [--check] FILE.MID FILE.GFB\n"
+       "--check validates both files and mappings without hardware access.\n"
+       "Use IBM PC real-mode ELKS, idle GF1 at 240h, 128 KiB bank max.\n"
+       "Do not play if another device overlaps 342h-347h. Ctrl+C stops.\n"
+       "In the deck, use L and choose a local song.mid alongside song.gfb.");return 0;}
  if(argc==4&&!strcmp(argv[1],"--check")){check=1;mid=argv[2];bank=argv[3];}
  else if(argc==3){mid=argv[1];bank=argv[2];}
  else{fputs("Usage: playgus [--check] song.mid song.gfb\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
