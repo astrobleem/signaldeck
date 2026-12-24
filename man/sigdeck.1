@@ -1,0 +1,50 @@
+.TH SIGDECK 1
+.SH NAME
+sigdeck \- browse, queue and play music on ELKS
+.SH SYNOPSIS
+.B sigdeck
+[\fB--text\fR | \fBbrowse\fR | \fBplay\fR \fItrack\fR | \fBlibrary\fR | \fBfind\fR \fIword\fR]
+.SH DESCRIPTION
+SignalDeck starts in an 80x25 console. It chooses installed players for the
+selected format and sound device. No sound card is assumed at startup.
+.TP
+.B B, L
+Browse Modland or choose a saved file in the current directory.
+Network access requires working ELKS networking.
+.TP
+.B Enter, S
+Play the selected item from the start; stop and mute playback.
+.TP
+.B P, N, A, Q
+Previous/next track, cycle play-through mode, quit.
+The queue holds up to 32 entries.
+.TP
+.B --text
+Use the lightweight text menu (also used without a terminal).
+Choose P there to play a saved file.
+.SH BROWSER
+Enter a number to open a folder or choose a track.
+Type /word to filter, V or M for VGM or MOD, N or P to page,
+B to go back, Q to leave. Confirm saving with Y.
+Choose the appropriate installed playback helper at the device prompt;
+Enter without a device saves without queueing.
+.SH FORMATS
+Four-channel ProTracker MOD and supported mono WAV use the ELKS PCM
+Sound Blaster driver. For MOD/PCM, PicoGUS must use Sound Blaster mode.
+VGM/VGZ support depends on the chip and file: Tandy PSG, AdLib OPL2,
+PC-98 26/K and a limited PC-speaker reduction.
+MIDI menu choices require a build with playmidi and playgus installed.
+The EPT v0.1.0 and original nightly recipe do not install these helpers.
+Where MIDI support is installed, T selects Tandy Default, C selects Chamber,
+F selects OPL2, and G selects Gravis GF1 with a matching local bank.
+Select only hardware actually installed; the chooser is not detection.
+.SH HELPERS
+Use --help for each installed command's exact options.
+.B modbrows
+browses the catalog; playmod mixes MOD; playpcm plays WAV;
+playvgm runs the VGM deck; playtand, playopl2, play26k and playpc
+handle chip-specific VGM; unvgz decompresses VGZ.
+Ctrl+C stops a directly launched player.
+.SH SEE ALSO
+.B playmidi(1), playgus(1)
+when installed.
