@@ -12,7 +12,7 @@
 
 #define PCM_MIN_RATE 4000UL
 #define PCM_MAX_RATE 20000UL
-#define PCM_MAX_SECONDS 240UL
+#define PCM_MAX_SECONDS 600UL
 #define PCM_MAX_HEADER 65536UL
 #define PCM_MAX_CHUNKS 128U
 #define PCM_BUFFER 4096
@@ -127,7 +127,7 @@ const char *sbpcm_result_text(enum sbpcm_result result)
     case SBPCM_OK: return "Playback complete";
     case SBPCM_CANCELED: return "Playback stopped";
     case SBPCM_FILE: return "Cannot open WAV";
-    case SBPCM_FORMAT: return "Expected PCM WAV: 8-bit mono, 4-20 kHz, at most 240 s";
+    case SBPCM_FORMAT: return "Expected PCM WAV: 8-bit mono, 4-20 kHz, at most 600 s";
     case SBPCM_DEVICE: return "Cannot open /dev/dsp";
     case SBPCM_CONFIG: return "Sound Blaster PCM setup failed";
     default: return "Sound Blaster PCM read/write/drain or cleanup failed";

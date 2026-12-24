@@ -134,7 +134,7 @@ static void mod_download(const char *url, enum mod_kind kind)
         puts("VGZ unpacker is not installed (" SD_BIN SD_VGZ_CMD "); download skipped.");
         return;
     }
-    if(mod_http(url,tmp,MAX_FILE)) return;
+    if(mod_http(url,tmp,kind==MOD_MODULE ? SD_MOD_MAX : MAX_FILE)) return;
     if(kind==MOD_VGZ) {
         save=plain;
         unpacked=mod_unpack(tmp,plain);

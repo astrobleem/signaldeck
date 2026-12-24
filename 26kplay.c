@@ -1,7 +1,7 @@
 /* Streaming YM2203 player for an idle reset-default PC-9801-26/K on
  * real-mode PC-98 ELKS. See stream.inc for the shared streaming core. */
 #define MAX_FILE (256UL * 1024UL)
-#define MAX_SAMPLES (300UL * 44100UL)
+#define MAX_SAMPLES (600UL * 44100UL)
 #include "sd-paths.h"
 #include "sd-help.h"
 #include "stream.inc"

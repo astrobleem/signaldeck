@@ -71,10 +71,11 @@ chooses the appropriate installed helper for the selected track and playback
 device. In an interactive terminal the full-screen deck is the default.
 Each command also accepts **`--help`** to describe its purpose and usage.
 
-The renamed FAT-safe profile uses the first column below. The [EPT recipe update](https://github.com/sammothxc/ept/pull/19) is pending;
-the existing recipe continues to install the previous names until merged; `sigdeck` works the same way with either profile.
+The [nightly EPT recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
+uses the first column. Older installations may use the second column.
+Run `sigdeck` with either profile.
 
-| Command (renamed profile) | Existing EPT name | What it does |
+| Current EPT command | Previous EPT name | What it does |
 | --- | --- | --- |
 | `sigdeck` | `sigdeck` | Main full-screen deck with browse, saved tracks and play queue |
 | `modbrows` | `sdmland` | Browse and download compatible MOD and VGM/VGZ files from Modland |
@@ -100,7 +101,7 @@ The regular build and the older EPT build retain their existing names.
 
 ```sh
 make ELKS=/path/to/elks EPT_83=2      # renamed commands in eptnames/
-make ELKS=/path/to/elks EPT_83=1      # existing EPT names in ept83/
+make ELKS=/path/to/elks EPT_83=1      # previous EPT names in ept83/
 make ELKS=/path/to/elks               # traditional manual names
 ```
 
@@ -121,11 +122,13 @@ The four-channel MOD player mixes the original samples live through ELKS
 Use a Sound Blaster PCM-enabled ELKS kernel. PicoGUS must be in Sound Blaster
 mode with matching port, IRQ and DMA settings.
 
-This first MOD player targets four-channel, 31-instrument ProTracker files
-up to 512 KiB, with individual samples below 64 KiB. It implements basic
-slides, arpeggio, vibrato, volume, tempo, jumps, loops and sample offsets;
-uncommon tracker effects such as sample mutation and filter control are
-not emulated. It plays for at most ten minutes; press S to stop in the deck or Ctrl+C when running the player directly.
+The browser and mixer accept four-channel ProTracker files up to 2,163,710
+bytes (128 patterns and 31 samples of at most 65,534 bytes each).
+The mixer keeps one pattern and a 1 KiB window per voice in memory,
+regardless of file size. It supports slides, arpeggio, vibrato, volume,
+tempo, jumps, loops and sample offsets. It omits uncommon effects such as
+sample mutation and filter control. Playback lasts up to ten minutes.
+Press S to stop in the deck or Ctrl+C when running the player directly.
 XM, S3M and other module formats are not supported.
 
 For VGM, VGZ unpacks on the machine and the deck offers only installed
@@ -204,11 +207,10 @@ hardware envelope drops out half way through the fade.
 
 The ordinary VGM modes have an 8 KiB and two-minute limit. OPL2 instead
 streams up to 512 KiB within the same two-minute limit. No helper directly plays
-VGZ, data blocks or multi-chip scores, and only `--pc98-stream` replays
-loops. PCM is limited to four minutes. The `--pc98-stream` and
-`--tandy-stream` views show live meters and a clock reported by their
-helpers; the delegated PCM and
-OPL2 views do not report live meters or a clock.
+VGZ, data blocks or multi-chip scores. Both `--pc98-stream` and
+`--tandy-stream` can replay loops. PCM streams up to ten minutes.
+Both streaming VGM views show live meters and a clock reported by their
+helpers. The delegated PCM and OPL2 views omit the meters and clock.
 The deck does not pause, seek, mute individual channels or fade.
 
 ### Tandy streaming
@@ -227,6 +229,10 @@ data byte whose latch differs at the end of the song, the track plays
 once instead of looping. `playtand --check FILE.VGM` (or the corresponding existing helper name) validates without
 hardware access.
 
+For a dual-PSG score with a sampled backing track, render the mix on a
+host to 8-bit unsigned mono WAV at 4–20 kHz,
+then use `playvgm --deck --sb-pcm mix.wav` with Sound Blaster PCM.
+
 `tests/signal_breaker.vgm` is the 44.8 s YM2203 test score for `--pc98-stream` (loops at 6.4 s).
 `tests/signal_breaker.py` regenerates it and `tests/signal_breaker.s98` byte for byte.
 
@@ -234,7 +240,7 @@ hardware access.
 
 `--pc98-stream` is a separate real-mode PC-98 mode behind the PC-98 helper (`play26k` in the renamed profile).
 It accepts bounded raw single-YM2203 VGM with a 128-byte header
-(256 KiB/300 s max), using an idle reset-default 26/K board. It accepts
+(256 KiB/600 s max), using an idle reset-default 26/K board. It accepts
 3.9936 MHz and 4 MHz scores; playing the latter on a 26/K lowers pitch
 about 0.16%. Stock `--pc98-26ks` is unchanged.
 

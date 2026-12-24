@@ -17,6 +17,7 @@
 #include <arpa/inet.h>
 
 #include "sd-paths.h"
+#include "sd-limits.h"
 #include "sd-help.h"
 #include "sd-pick.h"
 

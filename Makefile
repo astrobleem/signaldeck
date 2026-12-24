@@ -36,10 +36,10 @@ $(OUT)$(if $(filter 2,$(EPT_83)),$(2),$(1)): $(3) $(4) sd-paths.h sd-help.h
 endef
 
 $(eval $(call program,signaldeck,sigdeck,signaldeck.c,deck-line.h,))
-$(eval $(call program,sdmodland,modbrows,sdmodland.c,modland-http.inc modland-play.inc deck-line.h sd-pick.h,))
+$(eval $(call program,sdmodland,modbrows,sdmodland.c,modland-http.inc modland-play.inc deck-line.h sd-pick.h sd-limits.h,))
 $(eval $(call program,sdunvgz,unvgz,sdunvgz.c vgz.c,vgz.h,-maout-stack=6144))
 $(eval $(call program,sdpcspk,playpc,pcspeaker-vgm.c,stream.inc ptime.inc status.inc status.h,))
-$(eval $(call program,sdmodplay,playmod,sdmodplay.c,,))
+$(eval $(call program,sdmodplay,playmod,sdmodplay.c,sd-limits.h,))
 $(eval $(call program,elksvgm,playvgm,elksvgm.c,ui.inc ptime.inc status.h sd-pick.h,))
 $(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
 $(eval $(call program,opl2play,playopl2,opl2play.c,,))

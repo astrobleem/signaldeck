@@ -9,6 +9,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include "sd-paths.h"
+#include "sd-limits.h"
 #include "sd-help.h"
 #ifndef SD_MOD_HOST_TEST
 #include <sys/audio.h>
@@ -21,7 +22,6 @@
 #define MIX_RUN 256
 #define PERIOD_MIN 108
 #define PERIOD_MAX 907
-#define FILE_MAX (512UL * 1024UL)
 #define TIME_MAX 600UL
 
 struct sample {
@@ -84,7 +84,7 @@ static int song(void)
     unsigned i,j,n=0,w,p;
     unsigned long pos,total,length,start,end;
     long size=lseek(fd,0L,SEEK_END);
-    if(size<2108L || (unsigned long)size>FILE_MAX || !at(0L,header,sizeof(header)))
+    if(size<2108L || (unsigned long)size>SD_MOD_MAX || !at(0L,header,sizeof(header)))
         return 0;
     if(memcmp(header+1080,"M.K.",4) && memcmp(header+1080,"M!K!",4) &&
        memcmp(header+1080,"4CHN",4) && memcmp(header+1080,"FLT4",4))
@@ -402,7 +402,7 @@ int main(int argc,char **argv)
     struct audio_errinfo stats;
 #endif
     if (sd_show_help(argc, argv,
-        "Play or validate a four-channel ProTracker MOD (up to 512 KiB).\n"
+        "Play or validate a four-channel ProTracker MOD (31 samples, each below 64 KiB).\n"
         "Usage: " SD_MODULE_CMD " --sb FILE.MOD | --check FILE.MOD\n"
         "--sb mixes live through the ELKS Sound Blaster PCM driver (/dev/dsp).\n"
         "--check validates the track without touching sound hardware.\n"))
