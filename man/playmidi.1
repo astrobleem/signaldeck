@@ -1,31 +1,37 @@
 .TH PLAYMIDI 1
 .SH NAME
-playmidi \- play Standard MIDI files using Tandy PSG or OPL2 FM
+playmidi \- play Standard MIDI files using Tandy PSG, OPL2 FM or PC-98 26K
 .SH SYNOPSIS
 .B playmidi --check
-[--chamber | --adlib-388] \fIfile.mid\fR
+[--chamber | --adlib-388 | --pc98-26k] \fIfile.mid\fR
 .br
 .B playmidi --tandy-ex
 [--chamber] \fIfile.mid\fR
 .br
 .B playmidi --adlib-388
 \fIfile.mid\fR
+.br
+.B playmidi --pc98-26k
+\fIfile.mid\fR
 .SH DESCRIPTION
 Play format 0 or 1 PPQN MIDI directly from a local file with no conversion
 or sample bank. Tandy EX/HX uses three PSG tone voices and noise;
 --chamber selects an alternate envelope bank. Notes below chip range are
 folded upward. OPL2 approximates General MIDI timbres with up to nine
-FM voices; it is not sampled MIDI. The output is mono.
+FM voices. PC-98 26K uses three FM tone channels and three SSG channels;
+percussion occupies an SSG channel with the shared noise generator.
+Timbres are approximations, not sampled MIDI. The output is mono.
 .SH LIMITS
 1 MiB, 16 tracks, 65000 events, ten minutes. Unsupported MIDI messages
 may be skipped. An OPL2-compatible interface at 388h must be idle and
 explicitly selected: a responding port is not proof of sound hardware.
-Both playback modes require real-mode IBM PC ELKS, and Tandy playback
-requires a matching EX/HX BIOS.
+Tandy and OPL2 playback require real-mode IBM PC ELKS. Tandy playback
+requires a matching EX/HX BIOS. 26K requires real-mode PC-98 ELKS with
+an idle reset-default YM2203 at 188h/18Ah.
 .TP
 .B --check
 Validate the whole file and model playback without hardware access.
-Choose --chamber or --adlib-388 to check that renderer.
+Choose --chamber, --adlib-388 or --pc98-26k to check that renderer.
 .SH STOPPING
 Ctrl+C stops playback and mutes the selected voices.
 From the deck, press S. The meters describe chip state, not audio level.

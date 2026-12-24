@@ -43,11 +43,11 @@ $(eval $(call program,sdmodplay,playmod,sdmodplay.c,sd-limits.h,))
 $(eval $(call program,elksvgm,playvgm,elksvgm.c,ui.inc ptime.inc status.h sd-pick.h,))
 $(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
 $(eval $(call program,opl2play,playopl2,opl2play.c,opl-port.h,))
-$(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h,))
+$(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h opn-port.h,))
 $(eval $(call program,tandyplay,playtand,tandyplay.c,stream.inc ptime.inc fade.inc status.inc status.h,))
 
-MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C
-MIDI_HDR = $(wildcard midi/*.H) status.inc status.h ptime.inc opl-port.h
+MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C midi/OPNMIDI.C
+MIDI_HDR = $(wildcard midi/*.H) status.inc status.h ptime.inc opl-port.h opn-port.h
 $(eval $(call program,midiplay,playmidi,$(MIDI_SRC),$(MIDI_HDR),-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function))
 
 $(eval $(call program,playgus,playgus,gusmidi.c midi/SMF.C,midi/SMF.H status.inc status.h,-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function -maout-heap=0x1000 -maout-stack=0x1000))

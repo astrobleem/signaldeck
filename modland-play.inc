@@ -159,9 +159,12 @@ static int midi_run(const char *file,char mode,const char *bank,int check)
             if(check)execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,"--check",file,bank,(char *)0);
             else execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,file,bank,(char *)0);
         }else if(check){
-            if(mode=='f')execl(midi_opl.helper,midi_opl.helper,"--check","--adlib-388",file,(char *)0);
+            if(mode=='p')execl(midi_player.helper,midi_player.helper,"--check","--pc98-26k",file,(char *)0);
+            else if(mode=='f')execl(midi_opl.helper,midi_opl.helper,"--check","--adlib-388",file,(char *)0);
             else if(mode=='c')execl(midi_player.helper,midi_player.helper,"--check","--chamber",file,(char *)0);
             else execl(midi_player.helper,midi_player.helper,"--check",file,(char *)0);
+        }else if(mode=='p'){
+            execl(midi_player.helper,midi_player.helper,"--pc98-26k",file,(char *)0);
         }else if(mode=='c'){
             execl(midi_player.helper,midi_player.helper,"--tandy-ex","--chamber",file,(char *)0);
         }else if(mode=='f')execl(midi_opl.helper,midi_opl.helper,midi_opl.mode,file,(char *)0);
@@ -175,20 +178,23 @@ static int midi_run(const char *file,char mode,const char *bank,int check)
 static void mod_play_midi(const char *file)
 {
     char answer[12],bank[96],mode;
+    struct utsname os;
+    int pc98=uname(&os)==0&&!strcmp(os.machine,"pc-98 i8086");
     int midok=!access(midi_player.helper,X_OK);
-    int gusok=!access(SD_BIN SD_GUS_CMD,X_OK)&&gus_bank_ready(file,bank,sizeof(bank));
-    if(midok){puts(midi_player.label);puts(midi_chamber.label);puts(midi_opl.label);}
+    int gusok=!pc98&&!access(SD_BIN SD_GUS_CMD,X_OK)&&gus_bank_ready(file,bank,sizeof(bank));
+    if(midok&&pc98)puts("P PC-98 26K FM+SSG (MIDI)");
+    else if(midok){puts(midi_player.label);puts(midi_chamber.label);puts(midi_opl.label);}
     if(gusok)puts("G Gravis GF1 wavetable (MIDI, matching local bank)");
-    else if(!access(SD_BIN SD_GUS_CMD,X_OK))puts("Gravis: matching .GFB sample bank missing.");
+    else if(!pc98&&!access(SD_BIN SD_GUS_CMD,X_OK))puts("Gravis: matching .GFB sample bank missing.");
     if(!midok&&!gusok){puts("No compatible MIDI player/bank installed; file kept.");return;}
     printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
     if(!sd_read_line(answer,sizeof(answer))||strlen(answer)!=1)return;
     mode=tolower((unsigned char)answer[0]);
-    if(!((midok&&strchr("tcf",mode))||(gusok&&mode=='g')))return;
+    if(pc98 ? !(midok&&mode=='p') : !((midok&&strchr("tcf",mode))||(gusok&&mode=='g')))return;
     if(midi_run(file,mode,bank,1)){
         puts(mode=='g'?"MIDI or matching GF1 bank unsupported/damaged; file kept.":"Unsupported or damaged MIDI file; saved file kept.");return;
     }
-    if(pick_mode){pick_track(mode=='f'?'o':mode=='c'?'c':mode=='g'?'g':'i',file);return;}
+    if(pick_mode){pick_track(mode=='p'?'n':mode=='f'?'o':mode=='c'?'c':mode=='g'?'g':'i',file);return;}
     if(midi_run(file,mode,bank,0))puts("MIDI playback stopped or unavailable.");
 }
 

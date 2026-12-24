@@ -18,12 +18,14 @@
 #include "midi/MIDISYN.H"
 #include "midi/MIDISKIP.H"
 #include "midi/OPLMIDI.H"
+#include "midi/OPNMIDI.H"
 #ifndef MIDI_HOST
 #include <malloc.h>
 #include <sys/utsname.h>
 #include "status.inc"
 #include "ptime.inc"
 #include "opl-port.h"
+#include "opn-port.h"
 #endif
 
 #define MAX_MS 600000UL
@@ -33,7 +35,8 @@ static MSYN synth;
 static unsigned long skipped, accepted, writes;
 static unsigned char lastvol[4],lastnoise;
 static unsigned int lastperiod[3];
-static int touched, fm;
+static int touched, fm, pc98;
+static unsigned char opn_mixer=0x3f,k26_clean;
 static struct timeval start;
 
 static void on_signal(int sig) { (void)sig; stopped=1; }
@@ -196,6 +199,16 @@ static void fm_write(unsigned char r,unsigned char v,int play)
     (void)r;(void)v;(void)play;
 #endif
 }
+static int k26_write(unsigned char r,unsigned char v,int play)
+{
+    ++writes;
+#ifndef MIDI_HOST
+    if(play){touched=1;return opn_put(r,v);}
+#else
+    (void)r;(void)v;(void)play;
+#endif
+    return 0;
+}
 static void mute(int play)
 {
     unsigned i;
@@ -204,15 +217,22 @@ static void mute(int play)
     memset(lastperiod,0,sizeof(lastperiod));
     lastnoise=255;
 }
-static void render(unsigned long ms,int play)
+static int render(unsigned long ms,int play)
 {
     unsigned i,p,v;
+    if(pc98){
+        if(K26Render(ms,play))return 1;
+#ifndef MIDI_HOST
+        if(play)for(i=0;i<6;i++)status_level(i,(unsigned char)K26Level(i),0);
+#endif
+        return 0;
+    }
     if(fm){
         FMRender(ms,play);
 #ifndef MIDI_HOST
         if(play)for(i=0;i<3;i++)status_level(i,(unsigned char)FMKeys(i),0);
 #endif
-        return;
+        return 0;
     }
     MSRender(&synth,ms);
     for(i=0;i<3;i++){
@@ -237,6 +257,7 @@ static void render(unsigned long ms,int play)
         if(play)status_level(i,(unsigned char)(15-v),0);
 #endif
     }
+    return 0;
 }
 static LTP_U32 msg(const SMF_EVENT *e)
 {
@@ -245,7 +266,7 @@ static LTP_U32 msg(const SMF_EVENT *e)
 static int admit(const SMF_EVENT *e)
 {
     LTP_U32 m=msg(e);
-    int ok=fm || MSSkipMessage(m)||MSValidMessage(m,2);
+    int ok=pc98 || fm || MSSkipMessage(m)||MSValidMessage(m,2);
 #ifndef MIDI_HOST
     if(ok)cache_event(e);
 #endif
@@ -254,6 +275,12 @@ static int admit(const SMF_EVENT *e)
 static int event(const SMF_EVENT *e,int play)
 {
     LTP_U32 m=msg(e);
+    if(pc98){
+        int r=K26Event(e,play);
+        if(r<0)return 0;
+        if(r)++accepted;else ++skipped;
+        return 1;
+    }
     if(fm){
         int r=FMEvent(e,play);
         if(r<0)return 0;
@@ -302,16 +329,17 @@ static int perform(int play,unsigned bank)
     r=next_event(&e);
     if(r<0)return 1;
     if(fm)FMReset(fm_write,play);
+    if(pc98 && K26Reset(k26_write,opn_mixer,play))return 1;
     if(play){
 #ifndef MIDI_HOST
         status_init();
-        precise=!ptime_init(0);
+        precise=!ptime_init(pc98);
         if(precise)ptime_start();
         else
 #endif
         if(gettimeofday(&start,0))return 1;
     }else precise=0;
-    if(!fm)mute(play);
+    if(!fm&&!pc98)mute(play);
     while(!stopped){
         deadline=env;
         if(r>0 && e.ms<deadline)deadline=e.ms;
@@ -335,17 +363,18 @@ static int perform(int play,unsigned bank)
             if(play && time>group){late=time-group;if(late>maxlate)maxlate=late;}
             /* PSG renders the whole chord together; FM preserves ordered
              * key-on and key-off edges at the same timestamp. */
-            if(!fm)MSRender(&synth,group);
+            if(pc98){if(K26Render(group,play))return 1;}
+            else if(!fm)MSRender(&synth,group);
             do{
                 if(!event(&e,play))return 1;
                 r=next_event(&e);
                 if(r<0)return 1;
             }while(r>0 && e.ms==group && !stopped);
-            render(group,play);
+            if(render(group,play))return 1;
         }
         if(stopped)break;
         if(time>=env){
-            render(time,play);
+            if(render(time,play))return 1;
             env=(time/55UL+1)*55UL;
         }
 #ifndef MIDI_HOST
@@ -354,27 +383,42 @@ static int perform(int play,unsigned bank)
 #endif
         if(time>=duration && r==0)break;
     }
-    mute(play);
-    if(fm){
+    if(pc98){
+        if(K26Mute(play)){
+            if(play)fputs("26K cleanup could not complete\n",stderr);
+            return 1;
+        }
+        k26_clean=1;
+        if(!play)
+            printf("Valid MIDI: %u tracks, %u events, %lu ms; %lu mapped, %lu skipped, %lu YM2203 writes; %lu FM, %lu SSG tone, %lu noise attacks, %lu stolen\n",
+                   smf_track_count(),smf_event_count(),duration,accepted,skipped,writes,
+                   K26Attacks(0),K26Attacks(1),K26Attacks(2),K26Stolen());
+        else
+            printf("%s; 26K FM/SSG muted (%lu mapped, %lu skipped, %lu writes; %lu FM, %lu SSG tone, %lu noise attacks, %lu stolen, peak late %lu ms)\n",
+                   stopped?"Playback stopped":"Playback complete",accepted,skipped,writes,
+                   K26Attacks(0),K26Attacks(1),K26Attacks(2),K26Stolen(),maxlate);
+    }else mute(play);
+    if(!pc98&&fm){
         if(!play)
             printf("Valid MIDI: %u tracks, %u events, %lu ms; %lu mapped, %lu skipped, %lu OPL2 writes, %lu stolen\n",
                    smf_track_count(),smf_event_count(),duration,accepted,skipped,writes,FMStolen());
         else
             printf("%s; OPL2 muted (%lu mapped, %lu skipped, %lu writes, %lu stolen, peak late %lu ms)\n",
                    stopped?"Playback stopped":"Playback complete",accepted,skipped,writes,FMStolen(),maxlate);
-    }else if(!play)
+    }else if(!pc98&&!play)
         printf("Valid MIDI: %u tracks, %u events, %lu ms; %lu mapped, %lu skipped, %lu PSG writes\n",
                smf_track_count(),smf_event_count(),(unsigned long)duration,accepted,skipped,writes);
-    else
+    else if(!pc98)
         printf("%s; PSG muted (%lu mapped, %lu skipped, %lu writes, peak late %lu ms)\n",stopped?"Playback stopped":"Playback complete",accepted,skipped,writes,maxlate);
     return stopped?3:0;
 }
 
 static const char usage_text[]=
-    "Play Standard MIDI files on Tandy PSG or idle AdLib/Sound Blaster FM.\n"
+    "Play Standard MIDI files on Tandy PSG, OPL2 FM or PC-98 26/K.\n"
     "Usage: " SD_MIDI_CMD " --tandy-ex [--chamber] FILE.MID\n"
     "       " SD_MIDI_CMD " --adlib-388 FILE.MID\n"
-    "       " SD_MIDI_CMD " --check [--chamber|--adlib-388] FILE.MID\n"
+    "       " SD_MIDI_CMD " --pc98-26k FILE.MID\n"
+    "       " SD_MIDI_CMD " --check [--chamber|--adlib-388|--pc98-26k] FILE.MID\n"
     "Format 0/1 PPQN, 16 tracks, 1 MiB, 10 minutes. No external instruments.\n"
     "--check validates and models playback without hardware access.\n";
 int main(int argc,char **argv)
@@ -389,10 +433,12 @@ int main(int argc,char **argv)
     if(argc<3||argc>4){fputs(usage_text,stderr);return 2;}
     check=!strcmp(argv[1],"--check");
     fm=!strcmp(argv[1],"--adlib-388");
-    if(!check && !fm && strcmp(argv[1],"--tandy-ex")){fputs(usage_text,stderr);return 2;}
+    pc98=!strcmp(argv[1],"--pc98-26k");
+    if(!check && !fm && !pc98 && strcmp(argv[1],"--tandy-ex")){fputs(usage_text,stderr);return 2;}
     if(argc==4){
         if(check&&!strcmp(argv[2],"--adlib-388"))fm=1;
-        else if(!fm&&!strcmp(argv[2],"--chamber"))bank=1;
+        else if(check&&!strcmp(argv[2],"--pc98-26k"))pc98=1;
+        else if(!fm&&!pc98&&!strcmp(argv[2],"--chamber"))bank=1;
         else return 2;
     }
     file=argv[argc-1];
@@ -413,13 +459,18 @@ int main(int argc,char **argv)
         result=stopped?3:2;goto done;
     }
 #ifndef MIDI_HOST
-    if(!check && (uname(&os)||strcmp(os.machine,"ibmpc i8086")||!real_mode()||(!fm&&!tandy_rom()))){
-        fputs(fm?"Requires real-mode IBM PC ELKS; no I/O performed\n":
+    if(!check && (uname(&os)||strcmp(os.machine,pc98?"pc-98 i8086":"ibmpc i8086")||!real_mode()||(!pc98&&!fm&&!tandy_rom()))){
+        fputs(pc98?"Requires real-mode PC-98 ELKS; no I/O performed\n":
+              fm?"Requires real-mode IBM PC ELKS; no I/O performed\n":
                  "Requires a real-mode Tandy EX/HX; no I/O performed\n",stderr);
         result=4;goto done;
     }
     /* As in opl2play: reject a floating port. This is not chip detection;
      * the user's explicit selection asserts an idle, compatible interface. */
+    if(!check&&pc98&&!stopped&&(opn_ready()||opn_ssg_read(7,&opn_mixer))){
+        fputs("No ready YM2203 at 188h (or SSG mixer unreadable); no sound writes\n",stderr);
+        result=4;goto done;
+    }
     if(!check&&fm&& !stopped && opl_status()==0xff&&opl_status()==0xff){
         fputs("OPL2 port not responding; no writes\n",stderr);
         result=4;goto done;
@@ -434,12 +485,17 @@ int main(int argc,char **argv)
     if(!check)printf("%s MIDI timeline.\n",event_cache_ok?"Cached merged":"Streaming");
 #endif
     if(!check){
-        if(fm)puts("Playing MIDI through OPL2 at 388h. Ctrl+C stops.");
+        if(pc98)puts("Playing MIDI through PC-98 26K at 188h (3 FM + 3 SSG including noise). Ctrl+C stops.");
+        else if(fm)puts("Playing MIDI through OPL2 at 388h. Ctrl+C stops.");
         else printf("Playing MIDI through Tandy PSG (%s bank). Ctrl+C stops.\n",bank?"Chamber":"Default");
         fflush(stdout);
     }
     result=perform(!check,bank);
-    if(result && touched)mute(1);
+    if(result && touched){
+        if(pc98){
+            if(!k26_clean&&K26Mute(1)){fputs("26K cleanup failed; idle/reset card before retrying\n",stderr);result=1;}
+        }else mute(1);
+    }
 done:
 #ifndef MIDI_HOST
     release_events();release_cache();

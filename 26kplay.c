@@ -8,46 +8,14 @@
 #define FADE_OPN
 #include "fade.inc"
 
-#define FM_ADDR 0x188
-#define FM_DATA 0x18a
+#include "opn-port.h"
+#define ready opn_ready
+#define put opn_put
+#define ssg_read opn_ssg_read
 
 static unsigned char savedmix, touchssg, mixready;
 static unsigned char savedenv[3], envsaved;
 static unsigned char touched, ssgeg, mode3;
-
-static int ready(void)
-{
-    unsigned char s;
-    unsigned int i = 4096;
-    do {
-        asm volatile ("inb %w1,%0" : "=a" (s) : "d" (FM_ADDR));
-        if (s == 0xff)
-            return -1;
-        if (!(s & 0x80))
-            return 0;
-    } while (--i);
-    return -1;
-}
-
-static int put(unsigned char r, unsigned char v)
-{
-    if (ready())
-        return -1;
-    asm volatile ("outb %0,%w1" :: "a" (r), "d" (FM_ADDR));
-    if (ready())
-        return -1;
-    asm volatile ("outb %0,%w1" :: "a" (v), "d" (FM_DATA));
-    return 0;
-}
-
-static int ssg_read(unsigned char r, unsigned char *value)
-{
-    if (ready()) return -1;
-    asm volatile ("outb %0,%w1" :: "a" (r), "d" (FM_ADDR));
-    if (ready()) return -1;
-    asm volatile ("inb %w1,%0" : "=a" (*value) : "d" (FM_DATA));
-    return 0;
-}
 
 /* Timer/IRQ controls (0x24-0x26, 0x27 timer bits), the other prescaler
  * selects (0x2e/0x2f), SSG I/O ports (0x0e/0x0f) and unlisted registers

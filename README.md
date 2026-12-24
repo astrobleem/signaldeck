@@ -34,6 +34,24 @@ playmidi --tandy-ex --chamber side.mid
 The check validates the complete file and models the PSG renderer without
 port access. Playback requires real-mode IBM PC ELKS and a matching Tandy BIOS
 signature. The supported bound is 1 MiB, 16 tracks, 65,000 events and ten minutes.
+
+### PC-98 26K MIDI
+
+On real-mode PC-98 ELKS, the MIDI chooser offers **P** for an idle
+reset-default PC-9801-26/K (YM2203) at 188h/18Ah. It uses three FM tone
+channels and three SSG channels; percussion shares the single SSG noise
+generator and occupies one of those SSG channels. GM family timbres are
+approximations, not samples. The six meters show keyed FM operators and
+programmed SSG levels, not measured audio.
+
+```sh
+playmidi --check --pc98-26k side.mid
+playmidi --pc98-26k side.mid
+```
+
+The check models the renderer without touching hardware. Ordinary IBM PC
+ELKS refuses 26K playback, and a responding port is not sound-card detection.
+
 ### Sound Blaster / AdLib FM
 
 Select **F** for a saved MIDI track to use an idle OPL2-compatible interface

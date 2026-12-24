@@ -119,13 +119,13 @@ static void paint(const char *colour, int c)
 /* Six rows (FM + SSG) for the 26K FM+SSG and stream modes. */
 static int wide(void)
 {
-    return ssg || pcstream;
+    return ssg || pcstream || midi26;
 }
 
 /* Four PSG rows (3 tones + noise) for the Tandy direct and stream modes. */
 static int psg_rows(void)
 {
-    return psg || tstream || (midi&&!fm_midi&&!gus_midi);
+    return psg || tstream || (midi&&!fm_midi&&!gus_midi&&!midi26);
 }
 
 static unsigned int meter_cells(unsigned int i, unsigned int value)
@@ -294,7 +294,7 @@ static void dashboard(void)
           module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
           pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
-                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
+                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (midi26?" MIDI / FM KEYS 0-4 / SSG VOL 0-15":gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
     cursor(7, 4);
     fputs(C_RESET, stdout);
     field(!count ? "No track selected" : title[0] ? title : base(files[selected]), 44);
