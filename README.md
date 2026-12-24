@@ -75,12 +75,15 @@ playgus side.mid side.gfb
 Use a bank prepared for that MIDI file from a SoundFont you have access to.
 The optional host-side `tools/guspack.py` can prepare a compact bank; it requires
 Python with `mido` and `sf2utils` on the development computer, not ELKS.
+GF1 extended registers use 342h through 347h: do not run the player if
+another device overlaps these ports (for example PicoMEM NE2000 at 340h).
 No SoundFont or general-purpose sample bank is included. The helper rejects
 unsupported or oversized banks before playback. Native ELKS/QEMU playback
 and stop were tested; physical GF1/PicoGUS MIDI testing is pending.
 
-Existing stable EPT 0.1.0 does not include the new MIDI helpers. Build the
-current source to try them.
+The EPT v0.1.0 package and its original recipe do not include the MIDI
+helpers. Until the updated EPT package is published, build current source to
+try them. Check `playmidi --help` and `playgus --help` on ELKS.
 
 ## Install with EPT
 
@@ -143,7 +146,7 @@ Press **V** in the browser for supported VGM/VGZ game music, then select
 an offered compatible playback device and return to the queue. Hardware and
 format limits are described below.
 
-## One frontend, eleven commands
+## One frontend, twelve commands
 
 Start **`sigdeck`**. It is the frontend for browsing, saving and playing music;
 you do not need to remember or run the separate hardware players. The menu
@@ -151,9 +154,9 @@ chooses the appropriate installed helper for the selected track and playback
 device. In an interactive terminal the full-screen deck is the default.
 Each command also accepts **`--help`** to describe its purpose and usage.
 
-The [EPT recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
-uses the first column. Older installations may use the second column.
-Run `sigdeck` with either profile.
+The descriptive EPT build uses the first column. Older installations may use
+the second column. Run `sigdeck` with either profile. The original EPT recipe
+only installs the first ten commands.
 
 | Current EPT command | Previous EPT name | What it does |
 | --- | --- | --- |
@@ -167,10 +170,16 @@ Run `sigdeck` with either profile.
 | `playpcm` | `sbpcm` | Play supported uncompressed mono WAV audio through ELKS PCM |
 | `playpc` | `sdpcspk` | Play a single-voice PC-speaker reduction of supported PSG scores |
 | `unvgz` | `sdunvgz` | Unpack compressed VGM files; the browser invokes this automatically |
+| `playmidi` | `midiplay` | Play MIDI through Tandy PSG or OPL2 FM |
+| `playgus` | `playgus` | Play MIDI through GF1 with a matching local sample bank |
 
 For example, `sigdeck --help` explains the frontend; `playmod --help`
-explains supported MOD playback options in the renamed profile. The two
-profiles install ten binaries, not duplicate copies or aliases. To add an
+explains supported MOD playback options in the renamed profile. Both EPT
+source profiles build twelve binaries, not duplicate copies or aliases.
+The source includes uncompressed reference pages in `man/`. The docs-only
+EPT recipe update installs `/lib/man1/sigdeck.1`. Use `man sigdeck`.
+Once the MIDI package is qualified, `man playmidi` and `man playgus` will
+cover the additional helpers. To add an
 optional local catalog, create `/lib/sigdeck`.
 
 ## Build from source (optional)
@@ -185,7 +194,7 @@ make ELKS=/path/to/elks EPT_83=1      # previous EPT names in ept83/
 make ELKS=/path/to/elks               # traditional manual names
 ```
 
-When copying a build manually, install all ten executables from the **same**
+When copying a build manually, install all twelve executables from the **same**
 profile in `/bin`; do not mix names from different profiles. Start
 `sigdeck` for either FAT-safe build or `signaldeck` for the traditional
 manual build.

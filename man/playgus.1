@@ -1,0 +1,26 @@
+.TH PLAYGUS 1
+.SH NAME
+playgus \- play MIDI on Gravis GF1 using a prepared sample bank
+.SH SYNOPSIS
+.B playgus
+[--check] \fIfile.mid file.gfb\fR
+.SH DESCRIPTION
+Requires real-mode IBM PC ELKS and compatible Gravis GF1 hardware,
+including PicoGUS in GUS mode, configured at base 240h.
+The player uses up to 20 sample voices. Supply the local prepared GFB
+sample bank for the exact MIDI track, with at most 128 KiB of sample data.
+No SoundFont or general-purpose instrument bank is included.
+For the deck, keep the same basename, for example song.mid and song.gfb.
+.TP
+.B --check
+Check both files and sample mappings without accessing hardware.
+.SH PRECAUTIONS
+Use only the configured idle GF1 device. Its extended registers use
+342h through 347h; do not play if another device, such as PicoMEM NE2000
+at 340h, overlaps these ports. A missing card does not make probing safe.
+The player verifies its sample memory; direct playback can access ports.
+Physical GF1 MIDI playback is not yet verified.
+.SH STOPPING
+Use Ctrl+C directly or S in the SignalDeck queue to stop playback.
+.SH SEE ALSO
+.B sigdeck(1), playmidi(1)
