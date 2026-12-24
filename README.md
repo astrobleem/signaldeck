@@ -22,6 +22,12 @@ sigdeck
 For development builds use `ept install -n signaldeck`. The full EPT client
 supports `ept search signaldeck` to find the package and its description.
 
+## Playable demo: Project Arena on twin PSG
+
+[Try the six-minute Tandy 1000 EX + PicoMEM demo](demo/arenaex/README.md), with
+the VGM and dedicated 8088 player. Tested on physical hardware; separate from
+the EPT package.
+
 ## Play your first track
 
 1. Run `sigdeck` to open the full-screen deck. Press **B** to browse

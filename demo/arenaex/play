@@ -1,0 +1,5 @@
+#!/bin/sh
+if test "$1" = check; then
+    exec ./playtwin --check --psg2 2c0 arenaex.vgm
+fi
+exec ./playtwin --tandy-ex --psg2 2c0 arenaex.vgm
