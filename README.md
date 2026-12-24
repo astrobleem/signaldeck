@@ -8,7 +8,7 @@ web browser.
 
 ![SignalDeck main dashboard on ELKS with an empty queue and no audio hardware selected](screenshots/deck-elks.png)
 
-## MIDI on the Tandy
+## MIDI playback
 
 SignalDeck can browse local FAT-safe `.MID` files and play them through the
 Tandy EX/HX’s three PSG tone voices and noise channel. In the full-screen
@@ -34,9 +34,33 @@ playmidi --tandy-ex --chamber side.mid
 The check validates the complete file and models the PSG renderer without
 port access. Playback requires real-mode IBM PC ELKS and a matching Tandy BIOS
 signature. The supported bound is 1 MiB, 16 tracks, 65,000 events and ten minutes.
-Sound Blaster and Gravis MIDI rendering are separate backends and not yet
-part of this Tandy implementation. Existing stable EPT 0.1.0 does not include
-the new MIDI helper.
+### Sound Blaster / AdLib FM
+
+Select **F** for a saved MIDI track to use an idle OPL2-compatible interface
+at port 388h (including OPL3 in its backward-compatible mode). The same
+streaming parser and clock drive up to nine simultaneous FM voices.
+The three dashboard meters show keyed voice counts, not measured audio levels.
+
+```sh
+playmidi --check --adlib-388 arena.mid
+playmidi --adlib-388 side.mid
+```
+
+FM timbres approximate the 16 General MIDI program families and percussion
+with two-operator instruments; this is not a sampled General MIDI bank.
+Volume, expression, sustain, modulation and default-range pitch bend are
+supported; audio is mono. Bank selection, pan, effects, aftertouch and RPN /
+NRPN are not modeled. Notes outside the chip's range are octave-folded.
+The oldest pedal-held voice, then the oldest active voice, is replaced when
+all nine voices are occupied. Stop, end-of-file and errors mute both
+operators of all voices.
+
+An idle FM interface must be explicitly selected; a responding port is not
+proof that a sound card is present. Use real-mode IBM PC ELKS. A Sound Blaster
+DSP-only configuration, including a PicoGUS in GUS mode, cannot provide FM at
+388h. This backend is distinct from MOD/PCM and does not require /dev/dsp.
+Gravis GF1 MIDI rendering is not implemented in this build. Existing stable
+EPT 0.1.0 does not include the new MIDI helper.
 
 ## Install with EPT
 

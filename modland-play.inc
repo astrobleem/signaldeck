@@ -130,6 +130,10 @@ static const struct mod_player midi_chamber={
     "c","C Tandy PSG (MIDI, Chamber bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
 };
 
+static const struct mod_player midi_opl={
+    "f","F Sound Blaster / AdLib FM (MIDI)",SD_BIN SD_MIDI_CMD,"--adlib-388"
+};
+
 static int is_midi(const char *file)
 {
     unsigned n=strlen(file);
@@ -150,14 +154,17 @@ static void mod_play_midi(const char *file)
     }
     puts(midi_player.label);
     puts(midi_chamber.label);
+    puts(midi_opl.label);
     printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
     if(!sd_read_line(answer,sizeof(answer))) return;
-    if(strcasecmp(answer,"t") && strcasecmp(answer,"c")) return;
-    if(pick_mode){pick_track(!strcasecmp(answer,"c")?'c':'i',file);return;}
+    if(strcasecmp(answer,"t") && strcasecmp(answer,"c") && strcasecmp(answer,"f")) return;
+    if(pick_mode){pick_track(!strcasecmp(answer,"f")?'o':!strcasecmp(answer,"c")?'c':'i',file);return;}
     pid=(int)fork();
     if(!pid){
         if(!strcasecmp(answer,"c"))
             execl(midi_player.helper,midi_player.helper,"--tandy-ex","--chamber",file,(char *)0);
+        else if(!strcasecmp(answer,"f"))
+            execl(midi_opl.helper,midi_opl.helper,midi_opl.mode,file,(char *)0);
         else execl(midi_player.helper,midi_player.helper,"--tandy-ex",file,(char *)0);
         _exit(127);
     }

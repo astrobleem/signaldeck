@@ -28,7 +28,7 @@
 static unsigned char image[MAX_FILE + 1];
 static volatile unsigned char stopped, signal_stop;
 static unsigned char touched, psg, pcm, opl, ssg, pcstream, tstream;
-static unsigned char unified, module, speaker, midi, chamber;
+static unsigned char unified, module, speaker, midi, chamber, fm_midi;
 static unsigned char advance;      /* 0 once, 1 next track, 2 repeat all */
 #define STREAMING (pcstream || tstream || speaker || midi)
 #define DELEGATED (pcm || opl || module || STREAMING)
@@ -772,7 +772,7 @@ static const char *delegate_track(const char *path)
         args[0] = pcm ? SD_BIN SD_PCM_CMD : module ? SD_BIN SD_MODULE_CMD :
                   midi ? SD_BIN SD_MIDI_CMD : speaker ? SD_BIN SD_SPEAKER_CMD : pcstream ? SD_BIN SD_PC98_CMD :
                   tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
-        args[1] = pcm ? (char *)path : module ? "--sb" : midi ? "--tandy-ex" : speaker ? "--speaker" :
+        args[1] = pcm ? (char *)path : module ? "--sb" : midi ? (fm_midi?"--adlib-388":"--tandy-ex") : speaker ? "--speaker" :
                   pcstream ? "--pc98-26k" : tstream ? "--tandy-ex" : "--adlib-388";
         if (STREAMING && !speaker && !midi && advance) {
             /* In the advance modes a looping score ends after loops_n
@@ -824,7 +824,7 @@ static const char *delegate_track(const char *path)
         return 0;
     }
     if (STREAMING) {
-        if (midi && status == 4) return "Tandy hardware not detected";
+        if (midi && status == 4) return fm_midi?"OPL2 port not available":"Tandy hardware not detected";
         if (midi && status == 2) return "Unsupported MIDI file";
         if (status == 2)
             return speaker ? "Unsupported speaker VGM" :
@@ -863,12 +863,13 @@ static char *queue_paths[LIB_QUEUE];
 
 static void library_mode(void)
 {
-    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=midi=chamber=0;
+    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=midi=chamber=fm_midi=0;
     meters_clear();
     shown=total=0;
     title[0]=0;
     if (!count) { chip="LIBRARY / NO TRACK"; return; }
     switch (queue[selected].mode) {
+    case 'o': fm_midi=midi=1; chip="SOUND BLASTER / MIDI"; break;
     case 'c': chamber=1; /* fall through */
     case 'i': midi=1; chip=chamber?"TANDY MIDI / CHAMBER":"TANDY MIDI / DEFAULT"; break;
     case 'm': module=1; chip="SOUND BLASTER / MOD"; break;
@@ -889,7 +890,7 @@ static int add_pick(const struct sd_pick *r)
         stat(r->name,&st) || !S_ISREG(st.st_mode)) return 0;
     ext=r->name+strlen(r->name)-4;
     if (r->mode=='m') { if (strcasecmp(ext,".mod")) return 0; }
-    else if (r->mode=='i'||r->mode=='c') { if (strcasecmp(ext,".mid")) return 0; }
+    else if (r->mode=='i'||r->mode=='c'||r->mode=='o') { if (strcasecmp(ext,".mid")) return 0; }
     else if (r->mode=='w') { if (strcasecmp(ext,".wav")) return 0; }
     else if (!strchr("stpf",r->mode) || !r->mode || strcasecmp(ext,".vgm")) return 0;
     for (i=0;i<(unsigned)count;++i)
@@ -1018,7 +1019,7 @@ static int run_deck(void)
                 note = pcm || module ? "Streaming to /dev/dsp" :
                        speaker ? "PC speaker / one voice" :
                        opl ? "Direct to OPL2 at 388h" : pcstream ? "Streaming to YM2203" :
-                       midi ? "MIDI / Tandy PSG" : tstream ? "Streaming to PSG" : "Direct to sound chip";
+                       midi ? (fm_midi?"MIDI / OPL2 at 388h":"MIDI / Tandy PSG") : tstream ? "Streaming to PSG" : "Direct to sound chip";
                 dashboard();
                 d_loops = advance ? loops_n : 0;
                 result = DELEGATED ? delegate_track(files[selected]) : play_vgm();

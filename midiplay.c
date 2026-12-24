@@ -1,5 +1,6 @@
 /* Standard MIDI File playback: the existing Tandy Winamp portable SMF and
- * PSG instrument/voice engines, with an ELKS file and timing adapter.
+ * PSG instrument/voice engines and an OPL2 event renderer, with one ELKS
+ * file adapter and playback clock.
  * No synthesis of missing music: only channel events from the input file.
  * A complete admission pass occurs before any chip access. */
 #include <errno.h>
@@ -16,11 +17,13 @@
 #include "midi/SMF.H"
 #include "midi/MIDISYN.H"
 #include "midi/MIDISKIP.H"
+#include "midi/OPLMIDI.H"
 #ifndef MIDI_HOST
 #include <malloc.h>
 #include <sys/utsname.h>
 #include "status.inc"
 #include "ptime.inc"
+#include "opl-port.h"
 #endif
 
 #define MAX_MS 600000UL
@@ -30,7 +33,7 @@ static MSYN synth;
 static unsigned long skipped, accepted, writes;
 static unsigned char lastvol[4],lastnoise;
 static unsigned int lastperiod[3];
-static int touched;
+static int touched, fm;
 static struct timeval start;
 
 static void on_signal(int sig) { (void)sig; stopped=1; }
@@ -128,9 +131,19 @@ static void chip_write(unsigned char v,int play)
     (void)v;(void)play;
 #endif
 }
+static void fm_write(unsigned char r,unsigned char v,int play)
+{
+    ++writes;
+#ifndef MIDI_HOST
+    if(play){touched=1;opl_put(r,v);}
+#else
+    (void)r;(void)v;(void)play;
+#endif
+}
 static void mute(int play)
 {
     unsigned i;
+    if(fm){FMMute(play);return;}
     for(i=0;i<4;i++){chip_write((unsigned char)(0x9f+(i<<5)),play);lastvol[i]=15;}
     memset(lastperiod,0,sizeof(lastperiod));
     lastnoise=255;
@@ -138,6 +151,13 @@ static void mute(int play)
 static void render(unsigned long ms,int play)
 {
     unsigned i,p,v;
+    if(fm){
+        FMRender(ms,play);
+#ifndef MIDI_HOST
+        if(play)for(i=0;i<3;i++)status_level(i,(unsigned char)FMKeys(i),0);
+#endif
+        return;
+    }
     MSRender(&synth,ms);
     for(i=0;i<3;i++){
         p=synth.p[i];v=synth.volume[i];
@@ -169,11 +189,17 @@ static LTP_U32 msg(const SMF_EVENT *e)
 static int admit(const SMF_EVENT *e)
 {
     LTP_U32 m=msg(e);
-    return MSSkipMessage(m)||MSValidMessage(m,2);
+    return fm || MSSkipMessage(m)||MSValidMessage(m,2);
 }
-static int event(const SMF_EVENT *e)
+static int event(const SMF_EVENT *e,int play)
 {
     LTP_U32 m=msg(e);
+    if(fm){
+        int r=FMEvent(e,play);
+        if(r<0)return 0;
+        if(r)++accepted;else ++skipped;
+        return 1;
+    }
     if(MSSkipMessage(m)){++skipped;return 1;}
     if(MSMessageDeferred(&synth,e->ms,m))return 0;
     ++accepted;return 1;
@@ -204,6 +230,7 @@ static int perform(int play,unsigned bank)
     if(!smf_rewind())return 1;
     r=smf_next(&e);
     if(r<0)return 1;
+    if(fm)FMReset(fm_write,play);
     if(play){
 #ifndef MIDI_HOST
         status_init();
@@ -213,7 +240,7 @@ static int perform(int play,unsigned bank)
 #endif
         if(gettimeofday(&start,0))return 1;
     }else precise=0;
-    mute(play);
+    if(!fm)mute(play);
     while(!stopped){
         deadline=env;
         if(r>0 && e.ms<deadline)deadline=e.ms;
@@ -235,10 +262,11 @@ static int perform(int play,unsigned bank)
         while(r>0 && e.ms<=time && !stopped){
             group=e.ms;
             if(play && time>group){late=time-group;if(late>maxlate)maxlate=late;}
-            /* Same-time chords are applied together before chip writes. */
-            MSRender(&synth,group);
+            /* PSG renders the whole chord together; FM preserves ordered
+             * key-on and key-off edges at the same timestamp. */
+            if(!fm)MSRender(&synth,group);
             do{
-                if(!event(&e))return 1;
+                if(!event(&e,play))return 1;
                 r=smf_next(&e);
                 if(r<0)return 1;
             }while(r>0 && e.ms==group && !stopped);
@@ -256,7 +284,14 @@ static int perform(int play,unsigned bank)
         if(time>=duration && r==0)break;
     }
     mute(play);
-    if(!play)
+    if(fm){
+        if(!play)
+            printf("Valid MIDI: %u tracks, %u events, %lu ms; %lu mapped, %lu skipped, %lu OPL2 writes, %lu stolen\n",
+                   smf_track_count(),smf_event_count(),duration,accepted,skipped,writes,FMStolen());
+        else
+            printf("%s; OPL2 muted (%lu mapped, %lu skipped, %lu writes, %lu stolen, peak late %lu ms)\n",
+                   stopped?"Playback stopped":"Playback complete",accepted,skipped,writes,FMStolen(),maxlate);
+    }else if(!play)
         printf("Valid MIDI: %u tracks, %u events, %lu ms; %lu mapped, %lu skipped, %lu PSG writes\n",
                smf_track_count(),smf_event_count(),(unsigned long)duration,accepted,skipped,writes);
     else
@@ -265,8 +300,10 @@ static int perform(int play,unsigned bank)
 }
 
 static const char usage_text[]=
-    "Play Standard MIDI files using the Tandy Winamp PSG instruments.\n"
-    "Usage: " SD_MIDI_CMD " --check|--tandy-ex [--chamber] FILE.MID\n"
+    "Play Standard MIDI files on Tandy PSG or idle AdLib/Sound Blaster FM.\n"
+    "Usage: " SD_MIDI_CMD " --tandy-ex [--chamber] FILE.MID\n"
+    "       " SD_MIDI_CMD " --adlib-388 FILE.MID\n"
+    "       " SD_MIDI_CMD " --check [--chamber|--adlib-388] FILE.MID\n"
     "Format 0/1 PPQN, 16 tracks, 1 MiB, 10 minutes. No external instruments.\n"
     "--check validates and models playback without hardware access.\n";
 int main(int argc,char **argv)
@@ -280,8 +317,13 @@ int main(int argc,char **argv)
     if(sd_show_help(argc,argv,usage_text))return 0;
     if(argc<3||argc>4){fputs(usage_text,stderr);return 2;}
     check=!strcmp(argv[1],"--check");
-    if(!check && strcmp(argv[1],"--tandy-ex")){fputs(usage_text,stderr);return 2;}
-    if(argc==4){if(strcmp(argv[2],"--chamber"))return 2;bank=1;}
+    fm=!strcmp(argv[1],"--adlib-388");
+    if(!check && !fm && strcmp(argv[1],"--tandy-ex")){fputs(usage_text,stderr);return 2;}
+    if(argc==4){
+        if(check&&!strcmp(argv[2],"--adlib-388"))fm=1;
+        else if(!fm&&!strcmp(argv[2],"--chamber"))bank=1;
+        else return 2;
+    }
     file=argv[argc-1];
 #ifdef MIDI_HOST
     if(!check){fputs("Host build is validation only\n",stderr);return 2;}
@@ -300,13 +342,24 @@ int main(int argc,char **argv)
         result=stopped?3:2;goto done;
     }
 #ifndef MIDI_HOST
-    if(!check && (uname(&os)||strcmp(os.machine,"ibmpc i8086")||!real_mode()||!tandy_rom())){
-        fputs("Requires a real-mode Tandy EX/HX; no I/O performed\n",stderr);
+    if(!check && (uname(&os)||strcmp(os.machine,"ibmpc i8086")||!real_mode()||(!fm&&!tandy_rom()))){
+        fputs(fm?"Requires real-mode IBM PC ELKS; no I/O performed\n":
+                 "Requires a real-mode Tandy EX/HX; no I/O performed\n",stderr);
+        result=4;goto done;
+    }
+    /* As in opl2play: reject a floating port. This is not chip detection;
+     * the user's explicit selection asserts an idle, compatible interface. */
+    if(!check&&fm&& !stopped && opl_status()==0xff&&opl_status()==0xff){
+        fputs("OPL2 port not responding; no writes\n",stderr);
         result=4;goto done;
     }
 #endif
     if(stopped){result=3;goto done;}
-    if(!check){printf("Playing MIDI through Tandy PSG (%s bank). Ctrl+C stops.\n",bank?"Chamber":"Default");fflush(stdout);}
+    if(!check){
+        if(fm)puts("Playing MIDI through OPL2 at 388h. Ctrl+C stops.");
+        else printf("Playing MIDI through Tandy PSG (%s bank). Ctrl+C stops.\n",bank?"Chamber":"Default");
+        fflush(stdout);
+    }
     result=perform(!check,bank);
     if(result && touched)mute(1);
 done:

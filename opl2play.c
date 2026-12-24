@@ -15,8 +15,7 @@
 #include "sd-paths.h"
 #include "sd-help.h"
 
-#define FM_ADDR 0x388
-#define FM_DATA 0x389
+#include "opl-port.h"
 #define MAX_FILE (512UL * 1024UL)
 #define MAX_HEADER 4096UL
 #define MAX_SAMPLES (120UL * 44100UL)
@@ -84,27 +83,6 @@ static int getbytes(unsigned char *dest, unsigned int n)
         *dest++ = (unsigned char)c;
     }
     return 0;
-}
-
-static unsigned char status(void)
-{
-    unsigned char s;
-    asm volatile ("inb %w1,%0" : "=a" (s) : "d" (FM_ADDR));
-    return s;
-}
-
-static void put(unsigned char r, unsigned char v)
-{
-    unsigned int i;
-    /* AdLib timing is traditionally achieved by 6 address-port reads
-     * after the address and 35 after data. Use larger counts, not CPU
-     * speed-dependent NOPs; assumes ISA-style I/O timing. */
-    asm volatile ("outb %0,%w1" :: "a" (r), "d" (FM_ADDR));
-    for (i = 0; i < 16; ++i)
-        (void)status();
-    asm volatile ("outb %0,%w1" :: "a" (v), "d" (FM_DATA));
-    for (i = 0; i < 80; ++i)
-        (void)status();
 }
 
 static int real_mode(void)
@@ -229,7 +207,7 @@ static int walk(unsigned long p, unsigned long end, int play)
                     note_select_written = 1;
                 else if (r == 0x01)
                     wave_select_written = 1;
-                put(r, v);
+                opl_put(r, v);
             }
             continue;
         }
@@ -260,23 +238,23 @@ static void cleanup(void)
 {
     unsigned int ch, op;
     if (rhythm_written)
-        put(0xbd, 0);
+        opl_put(0xbd, 0);
     for (ch = 0; ch < 9; ++ch)
         if (touched & (1U << ch))
-            put(0xb0 + ch, last_b[ch] & 0x1f);
+            opl_put(0xb0 + ch, last_b[ch] & 0x1f);
     for (op = 0; op < sizeof(operator_channel); ++op) {
         int c = operator_channel[op];
         if (c >= 0 && (touched & (1U << c))) {
             /* Maximum attenuation plus fastest release, including
              * additive and sustained voices. */
-            put(0x40 + op, 0x3f);
-            put(0x80 + op, 0x0f);
+            opl_put(0x40 + op, 0x3f);
+            opl_put(0x80 + op, 0x0f);
         }
     }
     if (note_select_written)
-        put(0x08, 0);
+        opl_put(0x08, 0);
     if (wave_select_written)
-        put(0x01, 0);
+        opl_put(0x01, 0);
 }
 
 static const char usage_text[] =
@@ -357,7 +335,7 @@ int main(int argc, char **argv)
     }
     /* This only detects a likely absent/floating port, not a chip.
      * There is no automatic or timer-based detection. */
-    if (stopped || (status() == 0xff && status() == 0xff)) {
+    if (stopped || (opl_status() == 0xff && opl_status() == 0xff)) {
         fputs("OPL2 port not responding or playback cancelled; no writes\n", stderr);
         return 1;
     }
