@@ -11,16 +11,16 @@ web browser.
 ## Install with EPT
 
 The [SignalDeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
-is in EPT's main branch. It is a nightly-only package. Once it appears in
-`ept list -n`, with ELKS networking running, install and launch it:
+is in the official [EPT repository](https://ept-repo.com/) as stable v0.1.0
+and a nightly build. With ELKS networking running, install and launch it:
 
 ```sh
-ept install -n signaldeck
+ept install signaldeck
 sigdeck
 ```
 
-The full EPT client also supports `ept search -n signaldeck` to find the
-package and its description.
+For development builds use `ept install -n signaldeck`. The full EPT client
+supports `ept search signaldeck` to find the package and its description.
 
 ## Play your first track
 
@@ -71,7 +71,7 @@ chooses the appropriate installed helper for the selected track and playback
 device. In an interactive terminal the full-screen deck is the default.
 Each command also accepts **`--help`** to describe its purpose and usage.
 
-The [nightly EPT recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
+The [EPT recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
 uses the first column. Older installations may use the second column.
 Run `sigdeck` with either profile.
 
