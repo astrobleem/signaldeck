@@ -33,7 +33,14 @@ static unsigned char cell_shown[6][BAR_CELLS];  /* 0 = not on screen */
 static unsigned char value_shown[6];
 static unsigned char clock_fill_shown;
 static unsigned int clock_dec_shown;
+static unsigned long clock_total_shown;
 static const char *ink;
+/* Only a terminal/layout reset invalidates the whole deck. Ordinary state
+ * changes must leave the frames and unchanged fields on the slow console. */
+static int layout_shown = -1, selected_shown, count_shown, first_shown;
+static int active_shown, meter_style_shown, pcstream_shown;
+static const char *chip_shown, *note_shown, *activity_shown;
+static char title_shown[45];
 
 static void meter_level(unsigned int i, unsigned char v)
 {
@@ -229,6 +236,9 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
 static void update_clock(unsigned long position, int force)
 {
     unsigned int c, n, fill = 0, dec = (unsigned int)(position / 4410UL);
+    /* A new track/helper can change the duration while the elapsed tick
+     * is still zero. Repaint that clock field, not the deck. */
+    force |= total != clock_total_shown;
     if (total && position <= total)
         fill = (unsigned int)(position * (unsigned long)CLOCK_CELLS / total);
     if (force || dec != clock_dec_shown) {
@@ -261,6 +271,7 @@ static void update_clock(unsigned long position, int force)
         fputs(C_RESET, stdout);
     }
     clock_fill_shown = fill;
+    clock_total_shown = total;
 }
 
 static void footer(void)
@@ -277,70 +288,147 @@ static void footer(void)
     fputs(C_TAG " Q " C_RESET " Quit", stdout);
 }
 
-static void dashboard(void)
+/* Geometry changes only when switching between empty, delegated digital,
+ * or different meter row counts. All mode labels and text are fields. */
+static int deck_layout(void)
 {
-    int i, j, first = selected > 5 ? selected-5 : 0;
-    fputs(C_RESET "\033[2J\033[?25l", stdout);
-    cursor(2, 3);
-    fputs(C_PINK "SIGNAL" C_RESET " / " C_AQUA "DECK" C_RESET, stdout);
-    cursor(2, 57);
-    fputs(C_AQUA, stdout); field(chip, 21); fputs(C_RESET, stdout);
-    frame(4, 12, 2, 48);
-    frame(4, 21, 51, 28);
-    frame(wide() ? 13 : 14, 21, 2, 48);
-    label(5, 3, 46, " NOW PLAYING");
-    label(5, 52, 26, " PLAY QUEUE");
-    label(wide() ? 14 : 15, 3, 46, !count ? " TRACK ACTIVITY" :
+    return !count ? 0 : pcm || opl || module ? 7 : (int)meter_count();
+}
+
+static int meter_style(void)
+{
+    return gus_midi ? 1 : speaker ? 2 : psg_rows() ? 3 : fm_midi ? 4 : 5;
+}
+
+static const char *activity_label(void)
+{
+    return !count ? " TRACK ACTIVITY" :
           module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
           pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
-                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (midi26?" MIDI / FM KEYS 0-4 / SSG VOL 0-15":gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4");
-    cursor(7, 4);
-    fputs(C_RESET, stdout);
-    field(!count ? "No track selected" : title[0] ? title : base(files[selected]), 44);
-    update_clock(shown, 1);
-    cursor(11, 4);
-    fputs(active ? C_HOT : C_TAG, stdout);
-    field(active ? " > PLAYING " : " * STOPPED ", 12);
-    fputs(C_RESET " ", stdout);
-    field(note, 30);
-    for (i = 0; i < 12 && first+i < count; ++i) {
-        j = first+i;
-        cursor(7+i, 52);
-        fputs(j == selected ? (active ? C_HOT : C_TAG) : C_AQUA, stdout);
-        printf(" %c%02d ", j == selected ? (active ? '>' : '*') : ' ', j+1);
-        field(base(files[j]), pcstream ? 19 : 21);
-        if (pcstream)
-            fputs(cue_files[j] ? " +" : "  ", stdout);
+                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (midi26?" MIDI / FM KEYS 0-4 / SSG VOL 0-15":gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4";
+}
+
+static void queue_row(int i, int j)
+{
+    cursor(7+i, 52);
+    if (j >= count) {
         fputs(C_RESET, stdout);
+        chars(' ', 26);
+        return;
     }
-    cursor(20, 53);
-    printf("%02d / %02d  files", count ? selected+1 : 0, count);
-    if (!count) {
-        cursor(17, 4); fputs(C_AQUA "Choose a track and a compatible player." C_RESET, stdout);
-        cursor(19, 4); fputs("No audio hardware selected.", stdout);
-        cursor(7, 53); fputs("Empty queue", stdout);
-        cursor(8, 53); fputs("B Browse / L Saved", stdout);
-    } else if (pcm || opl || module) {
-        cursor(17, 4);
-        fputs(C_AQUA, stdout);
-        fputs(module ? "4-channel ProTracker MOD / PCM mixer" :
-              pcm ? "PCM WAV / 8-bit mono / 4-20 kHz" :
-              "YM3812 / 9-channel melodic VGM", stdout);
+    fputs(j == selected ? (active ? C_HOT : C_TAG) : C_AQUA, stdout);
+    printf(" %c%02d ", j == selected ? (active ? '>' : '*') : ' ', j+1);
+    field(base(files[j]), pcstream ? 19 : 21);
+    if (pcstream)
+        fputs(cue_files[j] ? " +" : "  ", stdout);
+    fputs(C_RESET, stdout);
+}
+
+static void dashboard(void)
+{
+    int i, j, first = selected > 5 ? selected-5 : 0;
+    int layout = deck_layout(), style = meter_style();
+    int full = layout != layout_shown;
+    int activity_changed, queue_changed;
+    const char *track = !count ? "No track selected" : title[0] ? title : base(files[selected]);
+    const char *activity = activity_label();
+    /* Full clear is needed only on first entry, returning from the picker,
+     * or a genuinely different frame/meter layout. */
+    if (full) {
+        fputs(C_RESET "\033[2J\033[?25l", stdout);
+        cursor(2, 3);
+        fputs(C_PINK "SIGNAL" C_RESET " / " C_AQUA "DECK" C_RESET, stdout);
+        frame(4, 12, 2, 48);
+        frame(4, 21, 51, 28);
+        frame(wide() ? 13 : 14, 21, 2, 48);
+        label(5, 3, 46, " NOW PLAYING");
+        label(5, 52, 26, " PLAY QUEUE");
+        footer();
+    }
+    if (full || strcmp(chip_shown, chip)) {
+        cursor(2, 57);
+        fputs(C_AQUA, stdout); field(chip, 21); fputs(C_RESET, stdout);
+        chip_shown = chip;
+    }
+    activity_changed = full || strcmp(activity_shown, activity);
+    if (activity_changed) {
+        label(wide() ? 14 : 15, 3, 46, activity);
+        activity_shown = activity;
+    }
+    if (full || strncmp(title_shown, track, sizeof(title_shown)-1)) {
+        cursor(7, 4);
         fputs(C_RESET, stdout);
-        cursor(19, 4);
-        fputs("Live meters and clock unavailable.", stdout);
+        field(track, 44);
+        strncpy(title_shown, track, sizeof(title_shown)-1);
+        title_shown[sizeof(title_shown)-1] = 0;
+    }
+    update_clock(shown, full);
+    if (full || active != active_shown) {
+        cursor(11, 4);
+        fputs(active ? C_HOT : C_TAG, stdout);
+        field(active ? " > PLAYING " : " * STOPPED ", 12);
+        fputs(C_RESET " ", stdout);
+    }
+    if (full || strcmp(note_shown, note)) {
+        cursor(11, 17);
+        fputs(C_RESET, stdout);
+        field(note, 30);
+        note_shown = note;
+    }
+    /* Same visible queue: only the old/new selection and playing marker
+     * can have changed. When it scrolls, erase vacated rows as well. */
+    queue_changed = first != first_shown || count != count_shown ||
+                    pcstream != pcstream_shown;
+    for (i = 0; i < 12; ++i) {
+        j = first+i;
+        if (full) {
+            if (j < count) queue_row(i, j);
+        } else if (queue_changed || (j < count &&
+                   (j == selected || j == selected_shown) &&
+                   (selected != selected_shown || active != active_shown)))
+            queue_row(i, j);
+    }
+    if (full || count != count_shown || selected != selected_shown) {
+        cursor(20, 53);
+        fputs(C_RESET, stdout);
+        printf("%02d / %02d  files", count ? selected+1 : 0, count);
+    }
+    if (!count) {
+        if (full) {
+            cursor(17, 4); fputs(C_AQUA "Choose a track and a compatible player." C_RESET, stdout);
+            cursor(19, 4); fputs("No audio hardware selected.", stdout);
+            cursor(7, 53); fputs("Empty queue", stdout);
+            cursor(8, 53); fputs("B Browse / L Saved", stdout);
+        }
+    } else if (pcm || opl || module) {
+        if (activity_changed) {
+            cursor(17, 4);
+            fputs(C_AQUA, stdout);
+            field(module ? "4-channel ProTracker MOD / PCM mixer" :
+                  pcm ? "PCM WAV / 8-bit mono / 4-20 kHz" :
+                  "YM3812 / 9-channel melodic VGM", 44);
+            fputs(C_RESET, stdout);
+            cursor(19, 4);
+            fputs("Live meters and clock unavailable.", stdout);
+        }
     } else {
-        update_meters(1);
-        if (!wide()) {
-            cursor(20, 4);
-            fputs(gus_midi? C_AQUA "Active GF1 voices, not audio level." C_RESET : C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
-        } else {
-            cursor(24, 2);
-            fputs(gus_midi? C_AQUA "Active GF1 voices, not audio level." C_RESET : C_AQUA "Activity from chip writes, not audio level." C_RESET, stdout);
+        update_meters(full || style != meter_style_shown);
+        if (full || style != meter_style_shown) {
+            cursor(wide() ? 24 : 20, wide() ? 2 : 4);
+            fputs(C_AQUA, stdout);
+            field(gus_midi ? "Active GF1 voices, not audio level." :
+                  "Activity from chip writes, not audio level.", 44);
+            fputs(C_RESET, stdout);
         }
     }
-    footer();
+    layout_shown = layout;
+    selected_shown = selected;
+    count_shown = count;
+    first_shown = first;
+    active_shown = active;
+    meter_style_shown = style;
+    pcstream_shown = pcstream;
     fflush(stdout);
 }
 
@@ -418,6 +506,7 @@ static void term_off(void)
         fcntl(0, F_SETFL, saved_flags);
         tcsetattr(0, TCSAFLUSH, &saved_tty);
         terminal = 0;
+        layout_shown = -1;
         fputs(C_RESET "\033[?25h\033[2J\033[H", stdout);
         fflush(stdout);
     }
