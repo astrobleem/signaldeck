@@ -397,8 +397,12 @@ static int vgm_body(int fd, struct vgm *g)
     /* Best effort: copy the commands to far memory while checking them. */
     if (want_far) {
         void __far *m = fmemalloc(g->data_end - g->first);
-        if (m && m != (void __far *)-1L) {
-            far_seg = (unsigned int)((unsigned long)m >> 16);
+        /* fmemalloc returns a paragraph-aligned pointer. Check the
+         * segment explicitly: IA-16 can fold a far-pointer null comparison
+         * incorrectly, admitting a failed allocation as segment zero. */
+        unsigned int seg = (unsigned int)((unsigned long)m >> 16);
+        if (seg && seg != 0xffffU) {
+            far_seg = seg;
             far_base = g->first;
             far_state = 1;
         }
