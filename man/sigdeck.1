@@ -35,16 +35,15 @@ Four-channel ProTracker MOD and supported mono WAV use the ELKS PCM
 Sound Blaster driver. For MOD/PCM, PicoGUS must use Sound Blaster mode.
 VGM/VGZ support depends on the chip and file: Tandy PSG, AdLib OPL2,
 PC-98 26/K and a limited PC-speaker reduction.
-.SH MIDI
-The core-only EPT package does not install MIDI helpers. Development
-or source builds can install either helper separately. With playmidi
-installed, L then a local MID offers T for Tandy Default, C for Chamber,
-or F for OPL2 on IBM PC ELKS. On PC-98 it offers P for 26K FM and SSG.
-With playgus installed and a matching readable bank (for example,
-song.mid and song.gfb), IBM PC ELKS also offers G for Gravis GF1.
-No bank is bundled for GF1. Select only hardware actually installed;
-the chooser is not detection. Use each installed helper's --help or man
-page for limits. A package without the appropriate helper cannot play MIDI.
+MIDI menu choices use the installed playmidi and playgus helpers.
+T selects the preferred single-PSG
+Focus + Reference, R selects Reference without Focus, and D/C/E select
+Default/Chamber/Stage. X/U/H/Y select twin Tandy PSG
+Default/Reference/Chamber/Stage at C0h and 2C0h; F selects OPL2.
+On IBM PC, S/A select PC speaker/PC speaker with arpeggiation.
+G selects Gravis GF1 with a matching local bank.
+On PC-98 the MIDI chooser instead offers P for 26K FM and SSG.
+Select only hardware actually installed; the chooser is not detection.
 .SH HELPERS
 Use --help for each installed command's exact options.
 .B modbrows
@@ -52,6 +51,79 @@ browses the catalog; playmod mixes MOD; playpcm plays WAV;
 playvgm runs the VGM deck; playtand, playopl2, play26k and playpc
 handle chip-specific VGM; unvgz decompresses VGZ.
 Ctrl+C stops a directly launched player.
-.SH SEE ALSO
-.B playmidi(1), playgus(1)
-when installed.
+.SH TANDY COMPACT QUEUE
+.B sdtandy
+is the smaller Tandy-only saved MIDI queue for low-memory systems.
+Change to your MIDI directory before running it.
+Press L to choose a local 8.3 MIDI filename, then select its instrument
+bank. T chooses Focus with Reference, R Reference alone, D Default,
+C Chamber, E Stage. X/U/H/Y select the corresponding twin PSG banks.
+Enter plays; during interactive Tandy playback, Space mutes all selected
+PSG voices and pauses at the current position. Space resumes that position
+without restarting the track. Plus and minus adjust all selected PSG
+output levels without changing the MIDI arrangement. Plus restores the
+original level at most; minus can mute completely. Volume adjustments
+while paused do not unmute voices. Each new playback begins at the
+original level. Ctrl+C stops. In the queue P/N selects
+previous/next and Q quits. The full sigdeck deck retains its usual
+stop-and-replay controls.
+The queue admits a file only after full validation with the installed
+focusmid helper. This compact queue does not browse the network,
+display meters or support other sound devices; use sigdeck for those.
+.SH MIDI PLAYBACK
+.B playmidi
+accepts format 0 or 1 PPQN MIDI: at most 1 MiB, 32 tracks,
+65000 events and ten minutes. Some unsupported messages may be skipped.
+.TP
+.B --check
+Validate a whole file and model playback without hardware access.
+For example, playmidi --check --reference --focus song.mid.
+.TP
+.B --tandy-ex
+Play on an idle real-mode Tandy EX/HX. Do not run simultaneous PSG players. Select --default, --chamber, --stage
+or --reference bank; add --focus to the single reference PSG for
+melody, bass and strong drum priority under crowded arrangements.
+.TP
+.B --tandy-twin
+Route to six tone and two noise voices on verified idle PSG ports
+C0h and 2C0h. Twin ports cannot be detected reliably. Select only
+if the compatible hardware and port addresses are known.
+Use the same bank names without --focus.
+.TP
+.B --adlib-388 | --pc98-26k
+Play on the explicitly selected idle OPL2-compatible interface at
+388h or idle reset-default YM2203 at 188h/18Ah on real-mode PC-98.
+OPL2 models nine FM voices; 26K has three FM and three SSG channels.
+.TP
+.B --speaker | --speaker-arp
+Use the idle real-mode IBM PC speaker, optionally with arpeggiation.
+The original gate is restored on exit; previous PIT 2 mode and
+divisor cannot be restored.
+.TP
+.B focusmid
+The retained compact Tandy-only backend. Its inherited help calls it
+playmidi, but the installed command is focusmid. The Tandy bank,
+Focus, twin and --check options above apply, not the other devices.
+For example, focusmid --check --reference --focus song.mid.
+It is invoked automatically by sdtandy. Interactive Tandy playback
+accepts Space to pause and resume, plus/minus for volume, and Ctrl+C
+to stop.
+.SH GRAVIS MIDI
+.B playgus
+[--check] file.mid file.gfb
+.PP
+Requires real-mode IBM PC ELKS and compatible configured idle GF1 at
+240h, e.g. PicoGUS in GUS mode. Supply a matching local GFB sample
+bank (maximum 128 KiB sample data); no SoundFont or sample bank is
+included. For the queue use matching basenames, song.mid and song.gfb.
+--check validates both files without touching hardware.
+The GF1 extended registers use 342h through 347h; do not select it
+if another device such as PicoMEM NE2000 at 340h overlaps these ports.
+Physical GF1 MIDI playback has not yet been verified.
+.SH NOTES
+Timbres are approximations, not sampled MIDI except for the supplied
+GF1 sample bank. Meters indicate chip state, not audio levels.
+Use S in the full deck or Ctrl+C in the compact queue or direct player
+to stop/mute. Select only an installed, idle, explicitly compatible
+sound device.
+No example MIDI files or sample banks are installed by this package.

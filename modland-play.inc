@@ -124,12 +124,33 @@ static void mod_play_module(const char *file)
 }
 
 static const struct mod_player midi_player={
-    "t","T Tandy PSG (MIDI, Default bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+    "d","D Tandy PSG (MIDI, Default bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+static const struct mod_player midi_focus={
+    "t","T Tandy PSG (MIDI, Focus + Reference; preferred single PSG)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+static const struct mod_player midi_reference={
+    "r","R Tandy PSG (MIDI, Reference bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+static const struct mod_player midi_twin_reference={
+    "u","U Twin Tandy PSG (MIDI, Reference bank; verified cards only)",SD_BIN SD_MIDI_CMD,"--tandy-twin"
 };
 static const struct mod_player midi_chamber={
     "c","C Tandy PSG (MIDI, Chamber bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
 };
 
+static const struct mod_player midi_stage={
+    "e","E Tandy PSG (MIDI, Stage bank)",SD_BIN SD_MIDI_CMD,"--tandy-ex"
+};
+static const struct mod_player midi_twin_stage={
+    "y","Y Twin Tandy PSG (MIDI, Stage bank; verified C0h + 2C0h)",SD_BIN SD_MIDI_CMD,"--tandy-twin"
+};
+static const struct mod_player midi_twin={
+    "x","X Twin Tandy PSG (MIDI, C0h + 2C0h; verified cards only)",SD_BIN SD_MIDI_CMD,"--tandy-twin"
+};
+static const struct mod_player midi_twin_chamber={
+    "h","H Twin Tandy PSG (MIDI, Chamber bank)",SD_BIN SD_MIDI_CMD,"--tandy-twin"
+};
 static const struct mod_player midi_opl={
     "f","F Sound Blaster / AdLib FM (MIDI)",SD_BIN SD_MIDI_CMD,"--adlib-388"
 };
@@ -158,16 +179,37 @@ static int midi_run(const char *file,char mode,const char *bank,int check)
         if(mode=='g'){
             if(check)execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,"--check",file,bank,(char *)0);
             else execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,file,bank,(char *)0);
+        }else if(mode=='s'||mode=='a'){
+            const char *arg=mode=='a'?"--speaker-arp":"--speaker";
+            if(check)execl(midi_player.helper,midi_player.helper,"--check",arg,file,(char *)0);
+            else execl(midi_player.helper,midi_player.helper,arg,file,(char *)0);
+        }else if(mode=='t'){
+            if(check)execl(midi_focus.helper,midi_focus.helper,"--check","--reference","--focus",file,(char *)0);
+            else execl(midi_focus.helper,midi_focus.helper,midi_focus.mode,"--reference","--focus",file,(char *)0);
+        }else if(mode=='r'){
+            if(check)execl(midi_reference.helper,midi_reference.helper,"--check","--reference",file,(char *)0);
+            else execl(midi_reference.helper,midi_reference.helper,midi_reference.mode,"--reference",file,(char *)0);
+        }else if(mode=='u'){
+            if(check)execl(midi_twin_reference.helper,midi_twin_reference.helper,"--check","--tandy-twin","--reference",file,(char *)0);
+            else execl(midi_twin_reference.helper,midi_twin_reference.helper,midi_twin_reference.mode,"--reference",file,(char *)0);
         }else if(check){
             if(mode=='p')execl(midi_player.helper,midi_player.helper,"--check","--pc98-26k",file,(char *)0);
             else if(mode=='f')execl(midi_opl.helper,midi_opl.helper,"--check","--adlib-388",file,(char *)0);
             else if(mode=='c')execl(midi_player.helper,midi_player.helper,"--check","--chamber",file,(char *)0);
+            else if(mode=='x')execl(midi_twin.helper,midi_twin.helper,"--check","--tandy-twin",file,(char *)0);
+            else if(mode=='h')execl(midi_twin_chamber.helper,midi_twin_chamber.helper,"--check","--tandy-twin","--chamber",file,(char *)0);
+            else if(mode=='e')execl(midi_stage.helper,midi_stage.helper,"--check","--stage",file,(char *)0);
+            else if(mode=='y')execl(midi_twin_stage.helper,midi_twin_stage.helper,"--check","--tandy-twin","--stage",file,(char *)0);
             else execl(midi_player.helper,midi_player.helper,"--check",file,(char *)0);
         }else if(mode=='p'){
             execl(midi_player.helper,midi_player.helper,"--pc98-26k",file,(char *)0);
         }else if(mode=='c'){
             execl(midi_player.helper,midi_player.helper,"--tandy-ex","--chamber",file,(char *)0);
         }else if(mode=='f')execl(midi_opl.helper,midi_opl.helper,midi_opl.mode,file,(char *)0);
+        else if(mode=='x')execl(midi_twin.helper,midi_twin.helper,midi_twin.mode,file,(char *)0);
+        else if(mode=='h')execl(midi_twin_chamber.helper,midi_twin_chamber.helper,midi_twin_chamber.mode,"--chamber",file,(char *)0);
+        else if(mode=='e')execl(midi_stage.helper,midi_stage.helper,midi_stage.mode,"--stage",file,(char *)0);
+        else if(mode=='y')execl(midi_twin_stage.helper,midi_twin_stage.helper,midi_twin_stage.mode,"--stage",file,(char *)0);
         else execl(midi_player.helper,midi_player.helper,"--tandy-ex",file,(char *)0);
         _exit(127);
     }
@@ -179,22 +221,25 @@ static void mod_play_midi(const char *file)
 {
     char answer[12],bank[96],mode;
     struct utsname os;
-    int pc98=uname(&os)==0&&!strcmp(os.machine,"pc-98 i8086");
+    int known=uname(&os)==0;
+    int pc98=known&&!strcmp(os.machine,"pc-98 i8086");
+    int ibmpc=known&&!strcmp(os.machine,"ibmpc i8086");
     int midok=!access(midi_player.helper,X_OK);
     int gusok=!pc98&&!access(SD_BIN SD_GUS_CMD,X_OK)&&gus_bank_ready(file,bank,sizeof(bank));
     if(midok&&pc98)puts("P PC-98 26K FM+SSG (MIDI)");
-    else if(midok){puts(midi_player.label);puts(midi_chamber.label);puts(midi_opl.label);}
+    else if(midok){puts(midi_focus.label);puts(midi_reference.label);puts(midi_player.label);puts(midi_chamber.label);puts(midi_stage.label);puts(midi_twin.label);puts(midi_twin_reference.label);puts(midi_twin_chamber.label);puts(midi_twin_stage.label);puts(midi_opl.label);}
+    if(midok&&ibmpc)puts("S PC speaker (MIDI)   A PC speaker with arpeggiation");
     if(gusok)puts("G Gravis GF1 wavetable (MIDI, matching local bank)");
     else if(!pc98&&!access(SD_BIN SD_GUS_CMD,X_OK))puts("Gravis: matching .GFB sample bank missing.");
     if(!midok&&!gusok){puts("No compatible MIDI player/bank installed; file kept.");return;}
     printf(pick_mode ? "Choice (Enter cancels): " : "Choice (Enter keeps the file): ");
     if(!sd_read_line(answer,sizeof(answer))||strlen(answer)!=1)return;
     mode=tolower((unsigned char)answer[0]);
-    if(pc98 ? !(midok&&mode=='p') : !((midok&&strchr("tcf",mode))||(gusok&&mode=='g')))return;
+    if(pc98 ? !(midok&&mode=='p') : !((midok&&(strchr("tdrcexuhyf",mode)||(ibmpc&&strchr("sa",mode))))||(gusok&&mode=='g')))return;
     if(midi_run(file,mode,bank,1)){
         puts(mode=='g'?"MIDI or matching GF1 bank unsupported/damaged; file kept.":"Unsupported or damaged MIDI file; saved file kept.");return;
     }
-    if(pick_mode){pick_track(mode=='p'?'n':mode=='f'?'o':mode=='c'?'c':mode=='g'?'g':'i',file);return;}
+    if(pick_mode){pick_track(mode=='p'?'n':mode=='f'?'o':mode=='s'?'b':mode=='a'?'a':mode=='t'?'j':mode=='d'?'i':mode,file);return;}
     if(midi_run(file,mode,bank,0))puts("MIDI playback stopped or unavailable.");
 }
 

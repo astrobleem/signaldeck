@@ -48,6 +48,11 @@ static SMF_ULONG g_tempo;
 static SMF_ULONG g_duration;
 static const char *g_error = "No file open";
 static SMF_TRACK g_track[SMF_MAX_TRACKS];
+/* A 32-track merge keeps its complete pending state and windows below
+ * one 4-KiB near-data budget. No track may be accepted then dropped to
+ * recover memory; ELKS reserves this bounded BSS on exec. */
+typedef char SMF_TRACK_STATE_MUST_FIT_4K[(sizeof(g_track) <= 4096U) ? 1 : -1];
+typedef char SMF_TRACK_ID_MUST_FIT_BYTE[(SMF_MAX_TRACKS <= 255U) ? 1 : -1];
 
 static int fail(const char *message)
 {

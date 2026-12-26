@@ -36,7 +36,7 @@ static int wr(unsigned char r,unsigned char val,int play){
     }else if(r>=0x30&&r<=0x9e){
         CHECK(ch<3);
         if(r>=0x40&&r<=0x4e)CHECK(val<=127);
-        if(r>=0x30&&r<=0x3e)CHECK(val<=15);
+        if(r>=0x30&&r<=0x3e)CHECK(val<=127); /* DT1 + MUL */
         if(r>=0x50&&r<=0x7e)CHECK(val<=31);
         if(r>=0x90)CHECK(!val);
     }else if(r>=0xa4&&r<=0xa6){
@@ -50,19 +50,20 @@ static int wr(unsigned char r,unsigned char val,int play){
     reg[r]=val;last=r;return 0;
 }
 static void state(void){
-    unsigned i,f=0,s=0,n=0;
+    unsigned i,f=0,s=0,n=0,ssg=0;
     for(i=0;i<3;i++){
         CHECK(K26Level(i)==keyed[i]);if(keyed[i])++f;
         CHECK(K26Level(i+3)==reg[i+8]);
         if(reg[i+8]){
             unsigned tone=!(reg[7]&(1<<i)),noise=!(reg[7]&(8<<i));
-            CHECK(tone+noise==1);
+            CHECK(tone||noise);
             if(tone)CHECK((reg[i*2]|((unsigned)reg[i*2+1]<<8))>0);
         }
         if(!(reg[7]&(1<<i)))++s;
         if(!(reg[7]&(8<<i)))++n;
+        if(!(reg[7]&(1<<i))||!(reg[7]&(8<<i)))++ssg;
     }
-    CHECK(s+n<=3&&n<=1&&f<=3);
+    CHECK(ssg<=3&&n<=1&&f<=3);
     if(f>peakfm)peakfm=f;
     if(s>peakssg)peakssg=s;
     if(n>peaknoise)peaknoise=n;

@@ -1,102 +1,15 @@
-/* 26K FM + SSG General MIDI-family approximations. No generated sequence or
- * external sample data: one attack for each admitted incoming note-on.
- * Three FM tone channels, three SSG channels; percussion shares ONE noise
- * generator and occupies one SSG slot. SSG uses private GM-family attenuation
- * contours. Actual audio fidelity depends on the real chip. */
+/* PC-9801-26/K, one hardware voice per admitted note. Algorithm 4 has
+ * two independent pairs. In register order operators 1,3 are modulators
+ * and 2,4 are carriers. A kit hit can use tone and/or the shared noise
+ * generator on one SSG channel. No other sound device is required. */
 #include "OPNMIDI.H"
 #include "LTMATH.H"
+#include "gm26.h"
 #include <string.h>
 #define NVOICE 6U
 #define NFM 3U
 #define NONE 6U
 typedef unsigned char U8;
-typedef struct {
-    U8 mult[4], level[4], attack, decay, sustain, release, feedback;
-} PATCH;
-/* Algorithm 4: two independent modulator/carrier pairs. YM2203 slot register
- * offsets 0,4,8,12 address operators 1,3,2,4; carriers are offsets 8 and 12.
- * Levels in 0.75dB TL units, rates/SL-RR are native OPN parameter values.
- * This editable bank is derived from GM family roles, not sample waveforms. */
-static const PATCH patch[]={
- {{1,2,1,1},{26,35,12,24},31,12,5,0x78,3}, /* keys */
- {{3,4,1,1},{23,37,14,30},31,19,9,0x99,3}, /* mallet */
- {{1,2,1,2},{49,58,12,26},31,0,0,0x09,1}, /* organ */
- {{2,3,1,1},{26,40,14,26},30,13,4,0x68,3}, /* guitar */
- {{1,1,1,1},{19,35,10,28},31,9,3,0x57,4}, /* bass */
- {{1,2,1,1},{37,46,14,27},18,6,1,0x36,2}, /* strings */
- {{1,2,1,2},{36,48,13,30},21,5,1,0x36,2}, /* choir */
- {{1,1,1,2},{15,28,12,25},28,9,2,0x46,4}, /* brass */
- {{1,2,1,1},{30,41,14,29},25,9,3,0x46,3}, /* reed */
- {{2,3,1,1},{44,55,15,30},24,5,1,0x36,2}, /* pipe */
- {{1,2,1,1},{17,30,12,24},31,9,2,0x45,4}, /* lead */
- {{1,3,1,1},{40,50,14,30},16,4,1,0x27,2}, /* pad */
- {{3,4,1,2},{28,36,14,30},22,12,4,0x59,3}, /* effects */
- {{2,3,1,1},{25,37,13,26},30,12,5,0x78,3}, /* plucked */
- {{4,5,1,2},{24,37,14,30},31,20,14,0xa9,4}, /* percussive */
- {{2,5,1,1},{27,42,15,30},28,14,6,0x69,3}, /* effects */
- {{1,2,1,1},{12,35,10,28},31,15,4,0x68,4}, /* synth bass 1 */
- {{1,1,1,1},{23,38,10,28},31,6,0,0x37,3}, /* synth bass 2 */
- {{1,2,1,1},{44,52,14,26},31,3,0,0x37,1}, /* square-like lead */
- {{1,2,1,1},{13,26,13,22},31,11,3,0x47,4}, /* saw-like lead */
- {{1,1,1,2},{25,34,12,26},30,6,1,0x36,3} /* bass+lead */
-};
-enum { SSG_KEYS,SSG_BELL,SSG_ORGAN,SSG_PLUCK,SSG_BASS,SSG_SYN_BASS1,
-       SSG_SYN_BASS2,SSG_PAD,SSG_CHOIR,SSG_REED,SSG_SQUARE,SSG_LEAD,
-       SSG_BASSLEAD,SSG_HIT,SSG_KICK,SSG_SNARE,SSG_CLAP,SSG_E_SNARE,
-       SSG_CLOSEDHAT,SSG_OPENHAT,SSG_CRASH,SSG_COUNT };
-static const unsigned char ssgCurve[SSG_COUNT][16]={
- {0,1,2,3,4,5,6,6,6,6,6,6,6,6,6,6}, /* keys */
- {0,2,4,6,8,10,12,13,14,15,15,15,15,15,15,15}, /* bell */
- {2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, /* organ */
- {0,2,4,5,6,7,7,7,7,7,7,7,7,7,7,7}, /* pluck */
- {0,1,2,3,4,4,4,4,4,4,4,4,4,4,4,4}, /* bass */
- {0,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5}, /* synth bass 1: punch */
- {0,0,1,1,2,2,2,2,2,2,2,2,2,2,2,2}, /* synth bass 2: held */
- {5,4,3,2,1,0,0,1,1,1,1,1,1,1,1,1}, /* pad */
- {3,2,1,0,0,1,1,2,2,2,2,2,2,2,2,2}, /* choir */
- {2,0,0,0,1,1,1,2,2,2,2,2,2,2,2,2}, /* pipes / reed / brass */
- {2,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1}, /* square lead: swell */
- {0,1,2,3,4,4,4,4,4,4,4,4,4,4,4,4}, /* synth lead: punch */
- {1,0,0,1,2,3,3,3,3,3,3,3,3,3,3,3}, /* bass + lead */
- {0,3,6,9,12,15,15,15,15,15,15,15,15,15,15,15},
- {0,4,9,14,15,15,15,15,15,15,15,15,15,15,15,15}, /* kick */
- {0,3,7,11,15,15,15,15,15,15,15,15,15,15,15,15}, /* snare */
- {1,5,9,13,15,15,15,15,15,15,15,15,15,15,15,15}, /* hand clap */
- {0,2,5,9,13,15,15,15,15,15,15,15,15,15,15,15}, /* electric snare */
- {0,9,15,15,15,15,15,15,15,15,15,15,15,15,15,15}, /* closed/pedal hat */
- {0,1,3,6,8,10,12,14,15,15,15,15,15,15,15,15}, /* open hat */
- {2,2,3,4,5,6,7,8,9,10,11,12,13,14,15,15} /* cymbal */
-};
-static unsigned ssg_preset(unsigned program)
-{
-    static const unsigned char family[16]={
-      SSG_KEYS,SSG_BELL,SSG_ORGAN,SSG_PLUCK,SSG_BASS,SSG_PAD,SSG_CHOIR,SSG_REED,
-      SSG_REED,SSG_REED,SSG_LEAD,SSG_PAD,SSG_BELL,SSG_PLUCK,SSG_HIT,SSG_HIT
-    };
-    if(program==38)return SSG_SYN_BASS1;
-    if(program==39)return SSG_SYN_BASS2;
-    if(program==80)return SSG_SQUARE;
-    if(program==87)return SSG_BASSLEAD;
-    return family[(program&127U)>>3];
-}
-static unsigned ssg_drum(unsigned note)
-{
-    /* Shared 26K noise has one native noise period; choose only the
-     * matching attenuation contour, not a Tandy PSG noise mode. */
-    switch(note){
-      case 35:case 36:return SSG_KICK;
-      case 37:return SSG_HIT;
-      case 38:return SSG_SNARE;
-      case 39:return SSG_CLAP;
-      case 40:return SSG_E_SNARE;
-      case 42:case 44:return SSG_CLOSEDHAT;
-      case 46:return SSG_OPENHAT;
-      case 49:case 51:case 52:case 53:case 55:case 57:case 59:
-        return SSG_CRASH;
-      default:return SSG_HIT;
-    }
-}
-
 typedef struct {
     U8 program,volume,expression,sustain,modulation;
     unsigned bend;
@@ -114,17 +27,6 @@ static U8 rendered,failed;
 static K26_WRITE out;
 static unsigned long attacks[3],stolen;
 
-static unsigned fm_preset(unsigned p)
-{
-    switch(p){
-      case 38:return 16;
-      case 39:return 17;
-      case 80:return 18;
-      case 81:return 19;
-      case 87:return 20;
-      default:return p>>3;
-    }
-}
 /* YM2203 has no OPN-A hardware LFO. Wheel is the original MIDI default
  * +/-2 semitones; shallow software modulation follows explicit CC1 only. */
 static unsigned ratio_at(unsigned c,SMF_ULONG step)
@@ -168,8 +70,11 @@ static void mix(int play)
 {
     unsigned i;U8 m=(U8)((mixer&0xc0)|0x3f);
     for(i=NFM;i<NVOICE;i++)if(v[i].active){
-        if(v[i].channel==9)m&=(U8)~(8U<<(i-NFM));
-        else m&=(U8)~(1U<<(i-NFM));
+        if(v[i].channel==9){
+            const U8 *d=k26kit[v[i].key-35U];
+            if(d[0])m&=(U8)~(8U<<(i-NFM));
+            if(d[1] || d[2])m&=(U8)~(1U<<(i-NFM));
+        }else m&=(U8)~(1U<<(i-NFM));
     }
     reg(7,m,play);
 }
@@ -227,22 +132,23 @@ static unsigned attenuation(unsigned a)
 static void fm_gain(unsigned i,int play)
 {
     unsigned k,a=attenuation(amp(i)),tl;
-    const PATCH *p=&patch[v[i].preset];
+    const U8 *p=k26fm[v[i].preset]+2; /* TL of first operator */
     for(k=0;k<4;k++){
-        tl=p->level[k]+(k>=2?a:0);
+        tl=p[6*k]+(k>=2?a:0);
         reg((U8)(0x40+k*4+i),(U8)(tl>127?127:tl),play);
     }
 }
 static void fm_program(unsigned i,int play)
 {
-    unsigned k,o;const PATCH *p=&patch[v[i].preset];
-    for(k=0;k<4;k++){
+    unsigned k,o;
+    const U8 *patch=k26fm[v[i].preset],*op=patch+1;
+    for(k=0;k<4;k++,op+=6){
         o=k*4+i;
-        reg((U8)(0x30+o),p->mult[k],play);reg((U8)(0x50+o),p->attack,play);
-        reg((U8)(0x60+o),p->decay,play);reg((U8)(0x70+o),p->sustain,play);
-        reg((U8)(0x80+o),p->release,play);reg((U8)(0x90+o),0,play);
+        reg((U8)(0x30+o),op[0],play);reg((U8)(0x50+o),op[2],play);
+        reg((U8)(0x60+o),op[3],play);reg((U8)(0x70+o),op[4],play);
+        reg((U8)(0x80+o),op[5],play);reg((U8)(0x90+o),0,play);
     }
-    reg((U8)(0xb0+i),(U8)((p->feedback<<3)|4U),play);
+    reg((U8)(0xb0+i),patch[0],play);
     fm_gain(i,play);
 }
 static void pitch(unsigned i,SMF_ULONG step,int play)
@@ -284,23 +190,27 @@ static void ssg_gain(unsigned i,SMF_ULONG step,int play)
     SMF_ULONG age=step-v[i].env_start;
     unsigned g=amp(i),a,level;
     unsigned n=age>15UL?15:(unsigned)age;
-    a=v[i].preset<SSG_COUNT?ssgCurve[v[i].preset][n]:15U;
+    a=k26curve[v[i].preset][n>>1];
+    a=(n&1U)?(a&15U):(a>>4);
     if(a==15){off(i,0,play);return;}
+    if(v[i].channel==9){
+        const U8 *d=k26kit[v[i].key-35U];
+        unsigned p=d[1]|((unsigned)d[2]<<8);
+        if(p){
+            /* Kit voices ignore wheel and CC1. Use the ratio field to
+             * remember the last tone period; the initial cut lasts a step. */
+            if(!n && d[3])p-=(unsigned)((unsigned long)p*d[3]/100UL);
+            if(v[i].ratio!=p){
+                v[i].ratio=p;
+                reg((U8)((i-NFM)*2),(U8)p,play);
+                reg((U8)((i-NFM)*2+1),(U8)(p>>8),play);
+            }
+        }
+    }
     a+=g?14U-((g-1U)*14U)/126U:15U;
     level=a>=15U?0:15U-a;
     v[i].level=(U8)level;
     reg((U8)(8+i-NFM),(U8)level,play);
-}
-static unsigned noise_period(unsigned n)
-{
-    /* Shared SSG noise: native period 1..31; low percussion is coarse,
-     * snare/clap fast, hats fastest. No extra pitched or sample hit. */
-    if(n==35||n==36)return 31;
-    if(n==38||n==40)return 7;
-    if(n==39)return 5;
-    if(n==42||n==44||n==46)return 2;
-    if(n==49||n==51||n==52||n==53||n==55||n==57||n==59)return 3;
-    return 12;
 }
 static unsigned choose(unsigned c,unsigned k)
 {
@@ -352,14 +262,16 @@ int K26Event(const SMF_EVENT *e,int play)
         v[i].active=v[i].held=1;v[i].ratio=0;
         v[i].channel=(U8)c;v[i].key=(U8)a;v[i].velocity=(U8)b;v[i].born=e->ms;
         if(i<NFM){
-            ++attacks[0];v[i].preset=(U8)fm_preset(cc->program);
+            ++attacks[0];v[i].preset=cc->program;
             fm_program(i,play);pitch(i,step,play);key(i,1,play);
         }else{
-            unsigned p;
-            if(c==9){++attacks[2];p=ssg_drum(a);
-                reg(6,(U8)noise_period(a),play);}
-            else{++attacks[1];p=ssg_preset(cc->program);pitch(i,step,play);}
-            v[i].preset=(U8)p;v[i].env_start=step;
+            if(c==9){
+                ++attacks[2];v[i].preset=(U8)(128U+a-35U);
+                if(k26kit[a-35U][0])reg(6,k26kit[a-35U][0],play);
+            }else{
+                ++attacks[1];v[i].preset=cc->program;pitch(i,step,play);
+            }
+            v[i].env_start=step;
             ssg_gain(i,step,play);mix(play);
         }
     }else if(s==0x80U||s==0x90U){

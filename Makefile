@@ -23,7 +23,7 @@ TARGETS = $(addprefix $(OUT),$(BINS))
 all: $(TARGETS)
 
 ifneq ($(OUT),)
-$(TARGETS): | $(OUT)
+$(TARGETS) $(OUT)sdtandy: | $(OUT)
 $(OUT):
 	mkdir -p $@
 endif
@@ -36,6 +36,8 @@ $(OUT)$(if $(filter 2,$(EPT_83)),$(2),$(1)): $(3) $(4) sd-paths.h sd-help.h
 endef
 
 $(eval $(call program,signaldeck,sigdeck,signaldeck.c,deck-line.h,))
+# Explicit Tandy-only compact queue (not included in all/install).
+$(eval $(call program,sdtandy,sdtandy,sdtandy.c,deck-line.h sd-pick.h,-maout-heap=1024 -maout-stack=2048))
 $(eval $(call program,sdmodland,modbrows,sdmodland.c,modland-http.inc modland-play.inc deck-line.h sd-pick.h sd-limits.h,))
 $(eval $(call program,sdunvgz,unvgz,sdunvgz.c vgz.c,vgz.h,-maout-stack=6144))
 $(eval $(call program,sdpcspk,playpc,pcspeaker-vgm.c,stream.inc ptime.inc status.inc status.h,))
@@ -46,12 +48,21 @@ $(eval $(call program,opl2play,playopl2,opl2play.c,opl-port.h,))
 $(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h opn-port.h,))
 $(eval $(call program,tandyplay,playtand,tandyplay.c,stream.inc ptime.inc fade.inc status.inc status.h,))
 
-MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C midi/OPNMIDI.C
-MIDI_HDR = $(wildcard midi/*.H) status.inc status.h ptime.inc opl-port.h opn-port.h
+MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C midi/TWINPSG.C midi/PSGOUT.C midi/OPNMIDI.C
+MIDI_HDR = $(wildcard midi/*.H) midi/gm168.h midi/gmopl.h midi/gm26.h midi/pitgm.h midi/pitplay.h status.inc status.h ptime.inc opl-port.h opn-port.h
 $(eval $(call program,midiplay,playmidi,$(MIDI_SRC),$(MIDI_HDR),-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function))
 
 $(eval $(call program,playgus,playgus,gusmidi.c midi/SMF.C,midi/SMF.H status.inc status.h,-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function -maout-heap=0x1000 -maout-stack=0x1000))
 
+# The compact helper carries the physically qualified smaller Tandy engine.
+ifeq ($(EPT_83),2)
+FOCUS_SRC = $(wildcard focus/*.c focus/*.h focus/*.inc focus/midi/*) focus/Makefile
+$(OUT)focusmid: $(FOCUS_SRC) | $(OUT)
+	$(MAKE) -C focus ELKS="$(abspath $(ELKS))" eptnames/playmidi
+	cp focus/eptnames/playmidi $@
+endif
+
 clean:
-	rm -f $(OLD_BINS) $(addprefix ept83/,$(OLD_BINS)) $(addprefix eptnames/,$(NEW_BINS))
+	rm -f $(OLD_BINS) sdtandy $(addprefix ept83/,$(OLD_BINS)) $(addprefix eptnames/,$(NEW_BINS)) eptnames/sdtandy eptnames/focusmid
+	$(MAKE) -C focus clean
 	-rmdir ept83 eptnames 2>/dev/null

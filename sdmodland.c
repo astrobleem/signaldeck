@@ -334,7 +334,7 @@ int main(int argc, char **argv)
         "Browse Modland for MOD, VGM and VGZ (VGZ needs the unpacker).\n"
         "Usage: " SD_BROWSER_CMD " [--play FILE]\n"
         "Run without arguments to browse (network required), or use --play\n"
-        "to choose a player for a local MOD, VGM or MID (optional MIDI helper).\n"
+        "to choose a player for a local MOD, VGM or MID.\n"
         "M selects MOD, V selects VGM online; no network needed for --play.\n"
         "Usually launched from the " SD_MENU_CMD " menu.\n"))
         return 0;

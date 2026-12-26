@@ -17,7 +17,7 @@ typedef unsigned long SMF_ULONG;
 /* Sanity bound only: the file is streamed, never held in memory. The event
  * budget below is the real work bound. */
 #define SMF_MAX_FILE    ((SMF_ULONG)1048576UL)
-#define SMF_MAX_TRACKS  16U
+#define SMF_MAX_TRACKS  32U
 #ifndef SMF_MAX_EVENTS
 #define SMF_MAX_EVENTS  65000U
 #endif

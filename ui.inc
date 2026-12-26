@@ -132,7 +132,7 @@ static int wide(void)
 /* Four PSG rows (3 tones + noise) for the Tandy direct and stream modes. */
 static int psg_rows(void)
 {
-    return psg || tstream || (midi&&!fm_midi&&!gus_midi&&!midi26);
+    return psg || tstream || (midi&&!speaker&&!fm_midi&&!gus_midi&&!midi26);
 }
 
 static unsigned int meter_cells(unsigned int i, unsigned int value)
@@ -180,6 +180,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
     static const char *const fm_labels[] = {"FM 1", "FM 2", "FM 3", "SSG A", "SSG B", "SSG C"};
     static const char *const fm_group_labels[] = {"FM 1-3", "FM 4-6", "FM 7-9"};
     static const char *const psg_labels[] = {"TONE 1", "TONE 2", "TONE 3", "NOISE"};
+    static const char *const twin_labels[] = {"A TONES","A NOISE","B TONES","B NOISE"};
     unsigned int i, c, value, packed, level, y, next;
     unsigned char want;
     if (!count || pcm || opl || module)
@@ -195,7 +196,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
         if (force) {
             cursor(y, 4);
             fputs(C_AQUA, stdout);
-            field(gus_midi ? "VOICES" : speaker ? "VOICE" : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
+            field(gus_midi ? "VOICES" : speaker ? "VOICE" : twin_midi ? twin_labels[i] : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
             cursor(y, 17);
             fputs(C_RESET "[", stdout);
             cursor(y, 18 + BAR_CELLS);
@@ -297,16 +298,16 @@ static int deck_layout(void)
 
 static int meter_style(void)
 {
-    return gus_midi ? 1 : speaker ? 2 : psg_rows() ? 3 : fm_midi ? 4 : 5;
+    return gus_midi ? 1 : speaker ? 2 : twin_midi ? 6 : psg_rows() ? 3 : fm_midi ? 4 : 5;
 }
 
 static const char *activity_label(void)
 {
     return !count ? " TRACK ACTIVITY" :
-          module ? " SOUND BLASTER / TRACKER MOD" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
+          module ? " SOUND BLASTER / TRACKER MOD" : speaker && midi ? " MIDI / PC SPEAKER GATE" : speaker ? " SPEAKER / SOURCE VOICE LEVEL 0-15" :
           pcm ? " SOUND BLASTER / DIGITAL" : opl ? " ADLIB / MELODIC FM" :
           pcstream ? (cue_files[selected] ? " STREAM+CUES / FM KEYS 0-4 / SSG VOL 0-15" :
-                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (midi26?" MIDI / FM KEYS 0-4 / SSG VOL 0-15":gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4";
+                                           " STREAM  /  FM KEYS 0-4  /  SSG VOL 0-15") : midi ? (midi26?" MIDI / FM KEYS 0-4 / SSG VOL 0-15":gus_midi?" MIDI / GF1 ACTIVE VOICES 0-20":fm_midi?" MIDI / FM KEYED VOICES 0-3":twin_midi?" MIDI / TWIN PSG MAX TONE + NOISE 0-15":" MIDI / PSG VOICE LEVEL 0-15") : tstream ? " STREAM / PSG VOLUME 0-15" : psg ? " SIGNAL / PSG VOLUME 0-15" : ssg ? " SIGNAL  /  FM KEYS 0-4  /  SSG VOL 0-15" : " SIGNAL / FM KEYED OPERATORS 0-4";
 }
 
 static void queue_row(int i, int j)

@@ -23,7 +23,9 @@ static int sd_read_line(char *buf, unsigned cap)
 
     if (!cap) return 0;
     buf[0]=0;
+#ifndef SD_LINE_UNBUFFERED
     fflush(stdout);
+#endif
 
     /* ELKS canonical erase only works inside the same read() call.
      * Read one whole terminal line; let the driver echo BS and DEL.
