@@ -99,23 +99,28 @@ No SoundFont or general-purpose sample bank is included. The helper rejects
 unsupported or oversized banks before playback. Native ELKS/QEMU playback
 and stop were tested; physical GF1/PicoGUS MIDI testing is pending.
 
-The EPT v0.1.0 package and its original recipe do not include the MIDI
-helpers. Until the updated EPT package is published, build current source to
-try them. Check `playmidi --help` and `playgus --help` on ELKS.
+SignalDeck [v0.2.0](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.0)
+includes the MIDI helpers. The updated EPT recipe has merged upstream; until
+the new package is available in the hosted catalog, build the release source
+to try them. Check `playmidi --help` and `playgus --help` on ELKS.
 
 ## Install with EPT
 
-The [SignalDeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/signaldeck.pkg)
-is in the official [EPT repository](https://ept-repo.com/) as stable v0.1.0
-and a nightly build. With ELKS networking running, install and launch it:
+The [sigdeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/sigdeck.pkg)
+has merged into the official [EPT repository](https://ept-repo.com/). The package
+name is now `sigdeck`. Once stable v0.2.0 or newer appears in the hosted catalog,
+install and launch it with ELKS networking running:
 
 ```sh
-ept install signaldeck
+ept search sigdeck
+ept install sigdeck
 sigdeck
 ```
 
-For development builds use `ept install -n signaldeck`. The full EPT client
-supports `ept search signaldeck` to find the package and its description.
+When the nightly build is available, use `ept install -n sigdeck` for development
+testing. Existing `signaldeck` installations should keep their packages and user
+music until the rename/upgrade path is verified against the hosted repository.
+Do not remove `tplay` as part of this recipe update.
 
 ## Playable demo: Project Arena on twin PSG
 
