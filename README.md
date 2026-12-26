@@ -108,17 +108,22 @@ to try them. Check `playmidi --help` and `playgus --help` on ELKS.
 
 The [sigdeck recipe](https://github.com/sammothxc/ept/blob/main/recipes/sigdeck.pkg)
 has merged into the official [EPT repository](https://ept-repo.com/). The package
-name is now `sigdeck`. Once stable v0.2.0 or newer appears in the hosted catalog,
-install and launch it with ELKS networking running:
+name is now `sigdeck`. With ELKS networking running, check the hosted catalog
+using either full or tiny EPT:
 
 ```sh
-ept search sigdeck
+ept list
+```
+
+Once stable `sigdeck` v0.2.0 or newer appears in that list, install and launch it:
+
+```sh
 ept install sigdeck
 sigdeck
 ```
 
-When the nightly build is available, use `ept install -n sigdeck` for development
-testing. Existing `signaldeck` installations should keep their packages and user
+The full EPT client also supports `ept search sigdeck`. If a nightly build is
+available, use `ept install -n sigdeck` with full EPT for development testing. Existing `signaldeck` installations should keep their packages and user
 music until the rename/upgrade path is verified against the hosted repository.
 Do not remove `tplay` as part of this recipe update.
 
