@@ -100,9 +100,9 @@ unsupported or oversized banks before playback. Native ELKS/QEMU playback
 and stop were tested; physical GF1/PicoGUS MIDI testing is pending.
 
 SignalDeck [v0.2.0](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.0)
-includes the MIDI helpers. The updated EPT recipe has merged upstream; until
-the new package is available in the hosted catalog, build the release source
-to try them. Check `playmidi --help` and `playgus --help` on ELKS.
+includes the MIDI helpers and is now available as the stable `sigdeck` package
+in the official EPT repository. Check `playmidi --help` and
+`playgus --help` on ELKS.
 
 ## Install with EPT
 
@@ -115,7 +115,7 @@ using either full or tiny EPT:
 ept list
 ```
 
-Once stable `sigdeck` v0.2.0 or newer appears in that list, install and launch it:
+Install and launch the stable package (currently v0.2.0):
 
 ```sh
 ept install sigdeck
