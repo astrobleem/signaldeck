@@ -7,6 +7,7 @@
 #include <sys/audio.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "sbpcm.h"
 
@@ -71,17 +72,49 @@ static int write_all(int fd, const unsigned char *p, unsigned int n)
     return n ? -1 : 0;
 }
 
-static int parse_wave(int fd, struct wave_info *out)
+/* The same decoder reads ordinary read-only files or the built-in silent
+ * diagnostic. Memory is never routed to /dev/dsp. */
+struct wave_source {
+    int fd;
+    const unsigned char *memory;
+    unsigned long length, position;
+};
+
+static long source_seek(struct wave_source *src, long offset, int whence)
+{
+    if (!src->memory)
+        return lseek(src->fd, offset, whence);
+    if (whence == SEEK_END && offset == 0)
+        src->position = src->length;
+    else if (whence == SEEK_SET && offset >= 0 && (unsigned long)offset <= src->length)
+        src->position = (unsigned long)offset;
+    else
+        return -1;
+    return (long)src->position;
+}
+
+static int source_read(struct wave_source *src, unsigned char *p, unsigned int n)
+{
+    if (!src->memory)
+        return read_all(src->fd, p, n);
+    if (interrupted || n > src->length - src->position)
+        return -1;
+    memcpy(p, src->memory + (unsigned int)src->position, n);
+    src->position += n;
+    return 0;
+}
+
+static int parse_wave(struct wave_source *src, struct wave_info *out)
 {
     unsigned char b[18];
     unsigned long p, end, size, remaining;
-    long actual = lseek(fd, 0L, SEEK_END);
+    long actual = source_seek(src, 0L, SEEK_END);
     unsigned int count = 0;
     char have_fmt = 0, have_data = 0;
 
     if (actual < 12L || (unsigned long)actual >
         PCM_MAX_HEADER + PCM_MAX_RATE * PCM_MAX_SECONDS ||
-        lseek(fd, 0L, SEEK_SET) != 0L || read_all(fd, b, 12) ||
+        source_seek(src, 0L, SEEK_SET) != 0L || source_read(src, b, 12) ||
         memcmp(b, "RIFF", 4) || memcmp(b+8, "WAVE", 4) ||
         le32(b+4) != (unsigned long)actual - 8UL)
         return -1;
@@ -89,7 +122,7 @@ static int parse_wave(int fd, struct wave_info *out)
     end = (unsigned long)actual;
     for (p = 12; p < end; ) {
         if (++count > PCM_MAX_CHUNKS || end - p < 8 ||
-            lseek(fd, (long)p, SEEK_SET) != (long)p || read_all(fd, b, 8))
+            source_seek(src, (long)p, SEEK_SET) != (long)p || source_read(src, b, 8))
             return -1;
         size = le32(b+4);
         p += 8;
@@ -98,7 +131,7 @@ static int parse_wave(int fd, struct wave_info *out)
             return -1;
         if (!memcmp(b, "fmt ", 4)) {
             if (have_fmt || (size != 16 && size != 18) ||
-                read_all(fd, b, (unsigned int)size) ||
+                source_read(src, b, (unsigned int)size) ||
                 le16(b) != 1 || le16(b+2) != 1 || le16(b+12) != 1 ||
                 le16(b+14) != 8 || (size == 18 && le16(b+16)))
                 return -1;
@@ -117,7 +150,7 @@ static int parse_wave(int fd, struct wave_info *out)
         }
         p += size + (size & 1UL);
     }
-    return have_data && lseek(fd, (long)out->offset, SEEK_SET) ==
+    return have_data && source_seek(src, (long)out->offset, SEEK_SET) ==
                         (long)out->offset ? 0 : -1;
 }
 
@@ -134,10 +167,83 @@ const char *sbpcm_result_text(enum sbpcm_result result)
     }
 }
 
+/* Validate and read every declared PCM byte, without opening an audio device. */
+static enum sbpcm_result check_wave(struct wave_source *src, struct sbpcm_info *info)
+{
+    struct wave_info w = {0, 0, 0};
+    unsigned long remaining;
+    unsigned int n;
+    if (parse_wave(src, &w))
+        return interrupted ? SBPCM_CANCELED : SBPCM_FORMAT;
+    remaining = w.samples;
+    while (remaining && !interrupted) {
+        n = remaining > PCM_BUFFER ? PCM_BUFFER : (unsigned int)remaining;
+        if (source_read(src, pcm, n))
+            return interrupted ? SBPCM_CANCELED : SBPCM_IO;
+        remaining -= n;
+    }
+    if (interrupted)
+        return SBPCM_CANCELED;
+    info->rate = w.rate;
+    info->samples = w.samples;
+    return SBPCM_OK;
+}
+
+enum sbpcm_result sbpcm_check_file(const char *path, struct sbpcm_info *info)
+{
+    enum sbpcm_result result = SBPCM_FILE;
+    struct wave_source src = {-1, 0, 0, 0};
+    struct stat st;
+    void (*oldint)(int), (*oldterm)(int);
+    interrupted = 0;
+    oldint = signal(SIGINT, stop_playback);
+    if (oldint == SIG_ERR)
+        return SBPCM_IO;
+    oldterm = signal(SIGTERM, stop_playback);
+    if (oldterm == SIG_ERR) {
+        signal(SIGINT, oldint);
+        return SBPCM_IO;
+    }
+    /* A preflight accepts a regular file only, never a device or pipe. */
+    if (stat(path, &st) || !S_ISREG(st.st_mode))
+        goto done;
+    src.fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (src.fd < 0 || fstat(src.fd, &st) || !S_ISREG(st.st_mode))
+        goto done;
+    result = check_wave(&src, info);
+done:
+    if (src.fd >= 0 && close(src.fd) < 0 && result == SBPCM_OK)
+        result = SBPCM_IO;
+    if (interrupted)
+        result = SBPCM_CANCELED;
+    signal(SIGTERM, oldterm);
+    signal(SIGINT, oldint);
+    return result;
+}
+
+enum sbpcm_result sbpcm_test(struct sbpcm_info *info)
+{
+    /* Exact original RIFF/WAVE, unsigned mono silence (32 samples at 8 kHz).
+     * This tests the decoder and bounded sample reader, not DSP hardware. */
+    static const unsigned char silence[] = {
+        'R','I','F','F',68,0,0,0,'W','A','V','E',
+        'f','m','t',' ',16,0,0,0,1,0,1,0,0x40,0x1f,0,0,
+        0x40,0x1f,0,0,1,0,8,0,'d','a','t','a',32,0,0,0,
+        128,128,128,128,128,128,128,128,
+        128,128,128,128,128,128,128,128,
+        128,128,128,128,128,128,128,128,
+        128,128,128,128,128,128,128,128
+    };
+    struct wave_source src = {-1, silence, sizeof(silence), 0};
+    interrupted = 0;
+    return check_wave(&src, info);
+}
+
 enum sbpcm_result sbpcm_play_file(const char *path)
 {
     enum sbpcm_result result = SBPCM_FILE;
     struct wave_info w = {0, 0, 0};
+    struct wave_source src = {-1, 0, 0, 0};
     struct audio_errinfo stats;
     unsigned int n, chunk = PCM_BUFFER;
     int in = -1, dsp = -1;
@@ -158,7 +264,8 @@ enum sbpcm_result sbpcm_play_file(const char *path)
     if (in < 0)
         goto done;
     result = SBPCM_FORMAT;
-    if (parse_wave(in, &w) || interrupted)
+    src.fd = in;
+    if (parse_wave(&src, &w) || interrupted)
         goto done;
 
     result = SBPCM_DEVICE;

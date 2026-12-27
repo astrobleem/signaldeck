@@ -11,6 +11,14 @@ enum sbpcm_result {
     SBPCM_IO
 };
 
+struct sbpcm_info {
+    unsigned long rate, samples;
+};
+
+/* Device-free decoding and complete input read. */
+enum sbpcm_result sbpcm_check_file(const char *path, struct sbpcm_info *info);
+enum sbpcm_result sbpcm_test(struct sbpcm_info *info);
+
 /* Runs in a playback child or standalone. SIGINT/SIGTERM cancel and halt. */
 enum sbpcm_result sbpcm_play_file(const char *path);
 const char *sbpcm_result_text(enum sbpcm_result result);
