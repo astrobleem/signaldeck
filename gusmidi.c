@@ -270,7 +270,9 @@ int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0
        "In the deck, use L and choose a local song.mid alongside song.gfb.");return 0;}
  if(argc==2&&!strcmp(argv[1],"--test"))testing=1;
  else if(argc==4&&!strcmp(argv[1],"--check")){check=1;mid=argv[2];bank=argv[3];}
- else if(argc==3){mid=argv[1];bank=argv[2];}
+ /* Reserved diagnostic/help options cannot fall through to the device
+  * playback path when an argument is missing or extra. */
+ else if(argc==3&&strcmp(argv[1],"--test")&&strcmp(argv[1],"--check")&&strcmp(argv[1],"--help")){mid=argv[1];bank=argv[2];}
  else{fputs("Usage: playgus [--check] song.mid song.gfb | playgus --test\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
  signal(SIGINT,sigstop);signal(SIGTERM,sigstop);signal(SIGHUP,sigstop);if(!check&&!testing)status_init();
  if(testing){test_bank();input_size=sizeof(test_midi);puts("GF1 diagnostic: isolated note, then silence; no device access.");}
