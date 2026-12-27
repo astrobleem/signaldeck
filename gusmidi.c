@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include "midi/SMF.H"
 #include "status.inc"
+#include "gfctl.inc"
 #define NW 64
 #define NZ 256
 #ifndef GF1_VOICES
@@ -28,7 +29,14 @@ static struct wave wave[NW];
 static struct zone zone[NZ];
 static unsigned nw,nz;
 static unsigned long dram_bytes,payload_at;
-static int bfd=-1,mfd=-1,owned;
+static int bfd=-1,mfd=-1,owned,testing;
+static unsigned master_volume=100;
+/* Original isolated note, four seconds held and four seconds silent,
+ * used only by the no-device diagnostic. */
+static const unsigned char test_midi[]={
+ 'M','T','h','d',0,0,0,6,0,0,0,1,0,96,
+ 'M','T','r','k',0,0,0,14,0,0x90,60,64,0x86,0,0x80,60,0,0x86,0,0xff,0x2f,0
+};
 static volatile unsigned char canceled;
 static unsigned char buf[512];
 static unsigned long written, verified, started_voices, stolen_voices, skipped;
@@ -137,13 +145,17 @@ static unsigned logvol(unsigned amplitude){unsigned e=0;unsigned long v,p=1,m;if
  while((p<<1)<=v&&e<15){p<<=1;e++;}
  m=(v-p)*256UL/p;return (e<<12)|((unsigned)m<<4);
 }
-static unsigned volof(const struct playing *v,unsigned long now){const struct channel *c=chan+v->ch;const struct zone *z=zone+v->zi;unsigned long x=v->vel; x=x*c->vol/127UL;x=x*c->expr/127UL;x=x*z->gain/256UL;x=x*env(v,now)/256UL;return logvol((unsigned)x);}
+static unsigned volof(const struct playing *v,unsigned long now){const struct channel *c=chan+v->ch;const struct zone *z=zone+v->zi;unsigned long x=v->vel; x=x*c->vol/127UL;x=x*c->expr/127UL;x=x*z->gain/256UL;x=x*env(v,now)/256UL;
+ /* 100% is exactly the existing calculation; volume is separate from MIDI CC. */
+ if(master_volume!=100)x=x*master_volume/100UL;return logvol((unsigned)x);}
 static void address_regs(unsigned r,unsigned long a){reg16(r,(unsigned)(a>>7));reg16(r+1,(unsigned)(a<<9));}
-static void shut(unsigned i){if(playing[i].hw)hw_stop(i);memset(playing+i,0,sizeof(playing[i]));}
+static void shut(unsigned i){if(playing[i].hw&&!testing)hw_stop(i);memset(playing+i,0,sizeof(playing[i]));}
 static void play_hw(unsigned i,unsigned long now){struct playing *v=playing+i;const struct zone *z=zone+v->zi;const struct wave *w=wave+z->w;
- hw_stop(i);voice(i);address_regs(2,w->offset+(z->mode?w->l0:0));address_regs(4,w->offset+(z->mode?w->l1:w->len));address_regs(0x0a,w->offset);
- v->lastfc=pitch(v);v->lastbend=chan[v->ch].bend;v->lastsemi=chan[v->ch].semi;v->lastcent=chan[v->ch].cent;v->lastpan=panof(v);v->lastvol=volof(v,now);reg16(1,v->lastfc);reg8(0xc,v->lastpan);reg16(9,v->lastvol);
- v->loop=z->mode!=0;reg8(0,v->loop?8:0);settle();reg8(0,v->loop?8:0);v->hw=1;started_voices++;
+ if(!testing){hw_stop(i);voice(i);address_regs(2,w->offset+(z->mode?w->l0:0));address_regs(4,w->offset+(z->mode?w->l1:w->len));address_regs(0x0a,w->offset);}
+ v->lastfc=pitch(v);v->lastbend=chan[v->ch].bend;v->lastsemi=chan[v->ch].semi;v->lastcent=chan[v->ch].cent;v->lastpan=panof(v);v->lastvol=volof(v,now);
+ v->loop=z->mode!=0;
+ if(!testing){reg16(1,v->lastfc);reg8(0xc,v->lastpan);reg16(9,v->lastvol);reg8(0,v->loop?8:0);settle();reg8(0,v->loop?8:0);}
+ v->hw=1;started_voices++;
 }
 static void release_voice(unsigned i,unsigned long now){struct playing *v=playing+i;const struct zone *z=zone+v->zi;const struct wave *w=wave+z->w;
  if(!v->active||v->releasing)return;v->held=0;
@@ -151,7 +163,7 @@ static void release_voice(unsigned i,unsigned long now){struct playing *v=playin
  if(!v->hw){shut(i);return;}
  v->relfrom=env(v,now);v->released=now;v->releasing=1;
  if(!z->release||!v->relfrom){shut(i);return;}
- if(z->mode==3&&v->loop){voice(i);address_regs(4,w->offset+w->len);reg8(0,0);settle();reg8(0,0);v->loop=0;}
+ if(z->mode==3&&v->loop){if(!testing){voice(i);address_regs(4,w->offset+w->len);reg8(0,0);settle();reg8(0,0);}v->loop=0;}
 }
 static unsigned alloc_voice(unsigned long group){unsigned i,pick=NV;for(i=0;i<NV;i++)if(!playing[i].active)return i;
  for(i=0;i<NV;i++)if(playing[i].group!=group&&(pick==NV|| (playing[i].releasing&&!playing[pick].releasing) || (playing[i].releasing==playing[pick].releasing&&playing[i].group<playing[pick].group)))pick=i;
@@ -187,54 +199,94 @@ static unsigned update_voices(unsigned long now){unsigned i,p,f,vol,running=0;st
  for(i=0;i<NV;i++)if((v=playing+i)->active){z=zone+v->zi;
   if(v->releasing&&now-v->released>=z->release){shut(i);continue;}
   if(!v->hw){if(now-v->born>=z->delay)play_hw(i,now);else continue;}
-  voice(i);if(read8(0x80)&1){memset(v,0,sizeof(*v));continue;}
-  running++;running_readbacks++;if(!v->moved){unsigned long a=((unsigned long)(read16(0x8a)&0x1fffU)<<7)|(read16(0x8b)>>9);const struct wave *w=wave+z->w;if(a>w->offset&&a<=w->offset+w->len){v->moved=1;motion_witnesses++;}}
+  if(!testing){voice(i);if(read8(0x80)&1){memset(v,0,sizeof(*v));continue;}
+   running_readbacks++;if(!v->moved){unsigned long a=((unsigned long)(read16(0x8a)&0x1fffU)<<7)|(read16(0x8b)>>9);const struct wave *w=wave+z->w;if(a>w->offset&&a<=w->offset+w->len){v->moved=1;motion_witnesses++;}}}
+  running++;
   p=panof(v);f=v->lastfc;vol=volof(v,now);
   if(v->lastbend!=chan[v->ch].bend||v->lastsemi!=chan[v->ch].semi||v->lastcent!=chan[v->ch].cent){f=pitch(v);v->lastbend=chan[v->ch].bend;v->lastsemi=chan[v->ch].semi;v->lastcent=chan[v->ch].cent;}
-  if(p!=v->lastpan){reg8(0xc,p);v->lastpan=p;}
-  if(f!=v->lastfc){reg16(1,f);v->lastfc=f;}
-  if(vol!=v->lastvol){reg16(9,vol);v->lastvol=vol;}
+  if(p!=v->lastpan){if(!testing)reg8(0xc,p);v->lastpan=p;}
+  if(f!=v->lastfc){if(!testing)reg16(1,f);v->lastfc=f;}
+  if(vol!=v->lastvol){if(!testing)reg16(9,vol);v->lastvol=vol;}
  }
  return running;
 }
-static unsigned readmidi(SMF_ULONG off,unsigned char *dest,unsigned n){return seekto(mfd,(unsigned long)off)&&exact(mfd,dest,n)?n:0;}
+static unsigned readmidi(SMF_ULONG off,unsigned char *dest,unsigned n){
+ if(testing){if(off>sizeof(test_midi)||n>sizeof(test_midi)-off)return 0;memcpy(dest,test_midi+(unsigned)off,n);return n;}
+ return seekto(mfd,(unsigned long)off)&&exact(mfd,dest,n)?n:0;
+}
+static void test_bank(void){
+ /* Logical silent looping zone; not a real GF1 bank upload. */
+ nw=nz=1;dram_bytes=32;
+ wave[0].len=16;wave[0].l1=16;wave[0].rate=11025;wave[0].root=60;
+ zone[0].key=60;zone[0].vhi=127;zone[0].mode=1;zone[0].fc=512;
+ zone[0].pan=64;zone[0].gain=256;zone[0].sustain=256;zone[0].root=60;zone[0].scale=100;zone[0].release=100;
+}
+static void report_volume(void){
+ unsigned i,peak=0;
+ printf("Master volume: %u%%",master_volume);
+ if(testing){
+  for(i=0;i<NV;i++)if(playing[i].active&&playing[i].hw&&playing[i].lastvol>peak)peak=playing[i].lastvol;
+  printf(" (silent model level %u)",peak);
+ }
+ puts("");fflush(stdout);
+}
 static long elapsed(const struct timeval *start){struct timeval now;long s;if(gettimeofday(&now,0))return -1;s=now.tv_sec-start->tv_sec;if(s<0||s>601L)return -1;return s*1000L+(now.tv_usec-start->tv_usec)/1000L;}
-static int perform(void){SMF_EVENT e;int r;struct timeval start;long t,last=0;unsigned long now,dur=smf_duration_ms(),due,next=0,late=0,processed=0;
+static int perform(void){SMF_EVENT e;int r,key,changed,quit=0;struct timeval start;long t,last=0;unsigned long now,dur=smf_duration_ms(),due,next=0,next_key=0,late=0,processed=0;
  reset_channels();memset(playing,0,sizeof(playing));groups=0;
- if(!smf_rewind()||gettimeofday(&start,0))return 0;r=smf_next(&e);if(r<0)return 0;
- while(!canceled){t=elapsed(&start);if(t<last||t<0)return 0;last=t;now=(unsigned long)t;
+ if(!smf_rewind()||(testing&&gfctl_prepare())||gettimeofday(&start,0))return 0;r=smf_next(&e);if(r<0)return 0;
+ if(gfctl_enabled){puts("+/- volume; Q/Esc/Ctrl+C stop.");fflush(stdout);}
+ while(!canceled){t=elapsed(&start);if(t<last||t<0)return 0;last=t;now=(unsigned long)t;changed=0;
   while(r>0&&e.ms<=now&&!canceled){if(now-e.ms>late)late=now-e.ms;if(!midi_event(&e,now))return 0;processed++;r=smf_next(&e);if(r<0)return 0;}
-  if(now>=next){status_level(0,(unsigned char)update_voices(now),0);status_due((long)now*1000L,(now*441UL)/10UL,(dur*441UL)/10UL);next=now+10UL;}
+  if(testing&&now>=next_key){next_key=now+10UL;key=gfctl_key();if(key<0)return 0;
+   if(key=='q'){quit=1;break;}
+   if(key=='+'){master_volume=master_volume>=90?100:master_volume+10;changed=1;}
+   if(key=='-'){master_volume=master_volume<=10?0:master_volume-10;changed=1;}
+  }
+  if(now>=next||changed){status_level(0,(unsigned char)update_voices(now),0);status_due((long)now*1000L,(now*441UL)/10UL,(dur*441UL)/10UL);next=now+10UL;}
+  if(changed)report_volume();
   if(r==0&&now>=dur)break;
   due=next;if(r>0&&e.ms<due)due=e.ms;if(dur<due)due=dur;
   if(due>now)usleep((due-now)*1000UL);
  }
- printf("GF1: %lu/%u events, %lu voice starts, %lu stolen, %lu skipped, worst lateness %lu ms\n",processed,smf_event_count(),started_voices,stolen_voices,skipped,late);
- printf("GF1 voices moving: %lu; running readbacks: %lu\n",motion_witnesses,running_readbacks);
- printf("GF1 %u voices: steals release %lu held %lu sustained %lu\n",NV,stolen_release,stolen_held,stolen_sustained);
- return !canceled&&r==0&&processed==(unsigned long)smf_event_count();
+ if(testing){
+  printf("Silent GF1 diagnostic %s: %lu/%u events, %lu ms. No device access.\n",(canceled||quit)?"stopped":"complete",processed,smf_event_count(),(unsigned long)last);
+ }else{
+  if(canceled||quit)puts("Playback stopped.");
+  printf("GF1: %lu/%u events, %lu voice starts, %lu stolen, %lu skipped, worst lateness %lu ms\n",processed,smf_event_count(),started_voices,stolen_voices,skipped,late);
+  printf("GF1 voices moving: %lu; running readbacks: %lu\n",motion_witnesses,running_readbacks);
+  printf("GF1 %u voices: steals release %lu held %lu sustained %lu\n",NV,stolen_release,stolen_held,stolen_sustained);
+ }
+ return !canceled&&(quit||(r==0&&processed==(unsigned long)smf_event_count()));
 }
-int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0;const char *mid,*bank;
+int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0;const char *mid=0,*bank=0;SMF_ULONG input_size;
  if(argc==2&&!strcmp(argv[1],"--help")){
   puts("Play MIDI on Gravis GF1 with a local prepared sample bank.\n"
-       "Usage: playgus [--check] FILE.MID FILE.GFB\n"
+       "Usage: playgus [--check] FILE.MID FILE.GFB | playgus --test\n"
        "--check validates both files and mappings without hardware access.\n"
+       "--test runs a built-in silent timed note/volume diagnostic, no hardware.\n"
+       "Silent tester: +/- adjust model volume; Q/Esc/Ctrl+C stop.\n"
        "Use IBM PC real-mode ELKS, idle GF1 at 240h, 128 KiB bank max.\n"
        "Do not play if another device overlaps 342h-347h. Ctrl+C stops.\n"
        "In the deck, use L and choose a local song.mid alongside song.gfb.");return 0;}
- if(argc==4&&!strcmp(argv[1],"--check")){check=1;mid=argv[2];bank=argv[3];}
+ if(argc==2&&!strcmp(argv[1],"--test"))testing=1;
+ else if(argc==4&&!strcmp(argv[1],"--check")){check=1;mid=argv[2];bank=argv[3];}
  else if(argc==3){mid=argv[1];bank=argv[2];}
- else{fputs("Usage: playgus [--check] song.mid song.gfb\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
- signal(SIGINT,sigstop);signal(SIGTERM,sigstop);signal(SIGHUP,sigstop);if(!check)status_init();
+ else{fputs("Usage: playgus [--check] song.mid song.gfb | playgus --test\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
+ signal(SIGINT,sigstop);signal(SIGTERM,sigstop);signal(SIGHUP,sigstop);if(!check&&!testing)status_init();
+ if(testing){test_bank();input_size=sizeof(test_midi);puts("GF1 diagnostic: isolated note, then silence; no device access.");}
+ else{
  if(!openbank(bank)){fputs("Invalid or missing GF1 bank; no I/O performed\n",stderr);goto done;}
  mfd=open(mid,O_RDONLY);if(mfd<0||fstat(mfd,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||(unsigned long)st.st_size>SMF_MAX_FILE){fputs("Cannot open bounded MIDI file; no I/O performed\n",stderr);goto done;}
- reset_channels();if(smf_open_stream_checked(readmidi,(SMF_ULONG)st.st_size,admit)!=1||smf_duration_ms()>600000UL){fprintf(stderr,"Invalid/unmapped MIDI: %s; no I/O performed\n",smf_error());goto done;}
- printf("GF1 preflight: %u waves, %u zones, %lu DRAM bytes, %u events, %lu ms\n",nw,nz,dram_bytes,smf_event_count(),smf_duration_ms());
+ input_size=(SMF_ULONG)st.st_size;
+ }
+ reset_channels();if(smf_open_stream_checked(readmidi,input_size,admit)!=1||smf_duration_ms()>600000UL){fprintf(stderr,"Invalid/unmapped MIDI: %s; no I/O performed\n",smf_error());goto done;}
+ if(!testing)printf("GF1 preflight: %u waves, %u zones, %lu DRAM bytes, %u events, %lu ms\n",nw,nz,dram_bytes,smf_event_count(),smf_duration_ms());
  if(check){ok=1;goto done;}
+ if(testing){ok=perform();goto done;}
  if(canceled||uname(&os)||strcmp(os.machine,"ibmpc i8086")||!real_mode()){fputs("GF1 requires IBM PC real-mode ELKS; no I/O performed\n",stderr);goto done;}
  if(!probe()){fputs("Configured GF1 at 240h absent or insufficient DRAM; no reset/DAC enabled\n",stderr);goto done;}
  puts("GF1 identity and required DRAM range verified");initialize();
  if(!upload()){fprintf(stderr,"GF1 DRAM upload/readback incomplete: %lu/%lu\n",written,verified);goto done;}
  printf("GF1 DRAM verified: %lu bytes\n",verified);reg8(0x4c,3);ok=perform();
- done:smf_close();cleanup();if(written&&quiet_voices!=NV)ok=0;return canceled?130:(ok?0:1);
+ done:if(testing&&gfctl_restore()){fputs("Could not restore terminal settings.\n",stderr);ok=0;}smf_close();cleanup();if(written&&quiet_voices!=NV)ok=0;return canceled?130:(ok?0:1);
 }

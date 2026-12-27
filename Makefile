@@ -52,7 +52,7 @@ MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C midi
 MIDI_HDR = $(wildcard midi/*.H) midi/gm168.h midi/gmopl.h midi/gm26.h midi/pitgm.h midi/pitplay.h status.inc status.h ptime.inc opl-port.h opn-port.h
 $(eval $(call program,midiplay,playmidi,$(MIDI_SRC),$(MIDI_HDR),-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function))
 
-$(eval $(call program,playgus,playgus,gusmidi.c midi/SMF.C,midi/SMF.H status.inc status.h,-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function -maout-heap=0x1000 -maout-stack=0x1000))
+$(eval $(call program,playgus,playgus,gusmidi.c midi/SMF.C,midi/SMF.H status.inc status.h gfctl.inc,-x c -DSMF_FAR= -Wno-misleading-indentation -Wno-unused-function -maout-heap=0x1000 -maout-stack=0x1000))
 
 # The compact helper carries the physically qualified smaller Tandy engine.
 ifeq ($(EPT_83),2)
