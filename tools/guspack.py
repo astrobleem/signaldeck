@@ -5,10 +5,12 @@ import mido
 HDR=struct.Struct("<4sHHI")
 WAVE=struct.Struct("<IIIIHBb")
 ZONE=struct.Struct("<8B9H2BhH")
+MAX_TRACKS=32  # midi/SMF.H SMF_MAX_TRACKS
+MAX_DRAM=131072  # gusmidi.c RAMLIMIT (GFB1 player)
 
 def midi_needs(path):
     m=mido.MidiFile(path)
-    if m.type not in (0,1) or not 0<m.ticks_per_beat<=32767 or len(m.tracks)>16:
+    if m.type not in (0,1) or not 0<m.ticks_per_beat<=32767 or len(m.tracks)>MAX_TRACKS:
         raise ValueError("unsupported SMF")
     pg=[0]*16; bn=[[0,0] for _ in range(16)]; used=defaultdict(set)
     for e in mido.merge_tracks(m.tracks):
@@ -54,7 +56,9 @@ def atten(v):
 def tm(v):
     return 0 if v<=-12000 else min(65535,max(0,round(1000*2**(min(12000,v)/1200))))
 
-def build(sfpath,needs,out=None,limit=131072):
+def build(sfpath,needs,out=None,limit=MAX_DRAM):
+    if not 0<limit<=MAX_DRAM:
+        raise ValueError("GF1 bank limit must be 1..%d bytes"%MAX_DRAM)
     waves=[]; waveids={}; records={}; wavsrc=[]; dram=0; layers=0
     with open(sfpath,"rb") as f:
         sf=Sf2File(f); d=sf.raw.pdta; pos=sf.raw.smpl_offset
@@ -116,7 +120,7 @@ def build(sfpath,needs,out=None,limit=131072):
                                         root,0,tune,scale)
                 if not found:raise ValueError("unmapped note %d:%d/%d/%d"%(bank,prog,key,vel))
                 layers=max(layers,found)
-        if not waves or len(records)>256 or dram>limit or limit>1048576:
+        if not waves or len(records)>256 or dram>limit:
             raise ValueError("GF1 bank bounds exceeded (%d bytes, %d zones)"%(dram,len(records)))
         print("waves=%d zones=%d dram=%d maxlayers=%d"%(len(waves),len(records),dram,layers))
         if out is None:return
@@ -138,4 +142,4 @@ def build(sfpath,needs,out=None,limit=131072):
 if __name__=="__main__":
     if len(sys.argv) not in (4,5):
         raise SystemExit("usage: packer.py local.sf2 existing.mid out.gfb [ram_bytes]")
-    build(sys.argv[1],midi_needs(sys.argv[2]),sys.argv[3],int(sys.argv[4]) if len(sys.argv)==5 else 131072)
+    build(sys.argv[1],midi_needs(sys.argv[2]),sys.argv[3],int(sys.argv[4]) if len(sys.argv)==5 else MAX_DRAM)
