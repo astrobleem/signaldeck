@@ -51,6 +51,12 @@ browses the catalog; playmod mixes MOD; playpcm plays WAV;
 playvgm runs the VGM deck; playtand, playopl2, play26k and playpc
 handle chip-specific VGM; unvgz decompresses VGZ.
 Ctrl+C stops a directly launched player.
+Direct playpcm --live file.wav supports P/Space pause/resume at the next
+unread sample after draining queued DMA blocks, plus/minus volume and Q/Esc
+stop. Controls are serviced between blocks; stopping may discard queued audio.
+Direct playgus --live file.mid file.gfb supports plus/minus volume and Q/Esc
+stop, without pause/resume. These optional modes require a terminal and do
+not change the default helper invocations or the deck's own controls.
 .SH TANDY COMPACT QUEUE
 .B sdtandy
 is the smaller Tandy-only saved MIDI queue for low-memory systems.

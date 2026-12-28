@@ -8,7 +8,8 @@ enum sbpcm_result {
     SBPCM_FORMAT,
     SBPCM_DEVICE,
     SBPCM_CONFIG,
-    SBPCM_IO
+    SBPCM_IO,
+    SBPCM_TTY
 };
 
 struct sbpcm_info {
@@ -21,6 +22,8 @@ enum sbpcm_result sbpcm_test(struct sbpcm_info *info);
 
 /* Runs in a playback child or standalone. SIGINT/SIGTERM cancel and halt. */
 enum sbpcm_result sbpcm_play_file(const char *path);
+/* Explicit foreground terminal mode: drain at pause, never skip unread PCM. */
+enum sbpcm_result sbpcm_play_live_file(const char *path);
 const char *sbpcm_result_text(enum sbpcm_result result);
 
 #endif

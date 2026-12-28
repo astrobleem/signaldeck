@@ -6,7 +6,10 @@
 
 static const char usage_text[] =
     "Play uncompressed 8-bit mono PCM WAV at 4-20 kHz through /dev/dsp.\n"
-    "Usage: " SD_PCM_CMD " FILE.WAV | " SD_PCM_CMD " --check FILE.WAV | " SD_PCM_CMD " --test\n"
+    "Usage: " SD_PCM_CMD " FILE.WAV | " SD_PCM_CMD " --live FILE.WAV | " SD_PCM_CMD " --check FILE.WAV | " SD_PCM_CMD " --test\n"
+    "--live: P/Space pause or resume; +/- volume (0-100%); Q/Esc stop.\n"
+    "Pause drains queued audio before retaining the next sample position.\n"
+    "Controls work between DMA blocks; queued audio can delay their effect.\n"
     "--check validates and reads the WAV without opening the Sound Blaster.\n"
     "--test validates an original embedded silent WAV; no audio device access.\n";
 
@@ -32,7 +35,12 @@ int main(int argc, char **argv)
                     status == SBPCM_IO ? "WAV read/cleanup failed" : sbpcm_result_text(status));
         return status;
     }
-    if (argc != 2 || !strcmp(argv[1], "--check")) {
+    if (argc == 3 && !strcmp(argv[1], "--live") && argv[2][0] != '-') {
+        status = sbpcm_play_live_file(argv[2]);
+        fprintf(status == SBPCM_OK ? stdout : stderr, "%s\n", sbpcm_result_text(status));
+        return status;
+    }
+    if (argc != 2 || !strcmp(argv[1], "--check") || !strcmp(argv[1], "--live")) {
         fputs(usage_text, stderr);
         return 2;
     }

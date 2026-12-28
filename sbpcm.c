@@ -3,11 +3,15 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <termios.h>
 #include <string.h>
 #include <sys/audio.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/select.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include "sbpcm.h"
 
@@ -163,6 +167,7 @@ const char *sbpcm_result_text(enum sbpcm_result result)
     case SBPCM_FORMAT: return "Expected PCM WAV: 8-bit mono, 4-20 kHz, at most 600 s";
     case SBPCM_DEVICE: return "Cannot open /dev/dsp";
     case SBPCM_CONFIG: return "Sound Blaster PCM setup failed";
+    case SBPCM_TTY: return "Live PCM controls require a working terminal";
     default: return "Sound Blaster PCM read/write/drain or cleanup failed";
     }
 }
@@ -311,6 +316,216 @@ done:
     }
     if (in >= 0)
         close(in);
+    signal(SIGTERM, oldterm);
+    signal(SIGINT, oldint);
+    return result;
+}
+
+/* Only the explicit --live entry point touches terminal settings. Keep the
+ * existing noninteractive player and its PCM bytes unchanged. */
+struct live_state {
+    struct termios saved;
+    int changed, volume, paused;
+};
+
+static int live_prepare(struct live_state *l)
+{
+    struct termios t;
+    if (!isatty(0) || tcgetattr(0, &l->saved))
+        return -1;
+    t = l->saved;
+    t.c_lflag &= ~(ICANON | ECHO);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    l->changed = 1;
+    return tcsetattr(0, TCSANOW, &t);
+}
+
+static int live_restore(struct live_state *l)
+{
+    if (!l->changed)
+        return 0;
+    while (tcsetattr(0, TCSANOW, &l->saved))
+        if (errno != EINTR)
+            return -1;
+    l->changed = 0;
+    return 0;
+}
+
+/* Foreground keyboard polling uses the existing ELKS tty/select interface:
+ * no terminal file flags need to change, and ISIG remains enabled. */
+static int live_key(void)
+{
+    fd_set fds;
+    struct timeval now;
+    unsigned char c;
+    int n;
+    FD_ZERO(&fds);
+    FD_SET(0, &fds);
+    now.tv_sec = now.tv_usec = 0;
+    n = select(1, &fds, 0, 0, &now);
+    if (n < 0)
+        return errno == EINTR ? 0 : -1;
+    if (!n || !FD_ISSET(0, &fds))
+        return 0;
+    n = read(0, &c, 1);
+    if (n != 1)
+        return n < 0 && (errno == EINTR || errno == EAGAIN) ? 0 : -1;
+    return c;
+}
+
+/* SYNC drains the driver's accepted queue and then halts. There is no
+ * supported hardware sample-pointer/pause ioctl: retain the next unread
+ * source sample, not an invented instantaneous DAC position. */
+static int live_service(int dsp, struct live_state *l,
+                        unsigned long submitted, unsigned long total)
+{
+    struct audio_errinfo stats;
+    unsigned int polls = 0;
+    int key;
+    do {
+        if (interrupted)
+            return -1;
+        key = live_key();
+        if (key < 0)
+            return -1;
+        if (key == 'q' || key == 'Q' || key == 27) {
+            printf("Stop requested; submitted %lu/%lu samples, queued audio may be discarded.\n",
+                   submitted, total);
+            fflush(stdout);
+            interrupted = 1;
+            return -1;
+        }
+        if (key == '+' || key == '=' || key == '-') {
+            if (key == '-')
+                l->volume = l->volume <= 10 ? 0 : l->volume - 10;
+            else
+                l->volume = l->volume >= 90 ? 100 : l->volume + 10;
+            printf("Volume %d%%; next submitted samples.\n", l->volume);
+            fflush(stdout);
+        } else if (key == 'p' || key == 'P' || key == ' ') {
+            if (!l->paused) {
+                if (ioctl(dsp, SNDCTL_DSP_SYNC, 0) < 0 || interrupted ||
+                    ioctl(dsp, SNDCTL_DSP_GETERROR, &stats) < 0 ||
+                    stats.play_underruns)
+                    return -1;
+                l->paused = 1;
+                printf("Paused after drain at %lu/%lu samples.\n", submitted, total);
+            } else {
+                l->paused = 0;
+                printf("Resumed at %lu/%lu samples.\n", submitted, total);
+            }
+            fflush(stdout);
+        }
+        if (l->paused) {
+            if (!key)
+                usleep(20000UL);
+            polls = 0;
+        } else if (!key || ++polls >= 16)
+            break;
+    } while (1);
+    return 0;
+}
+
+static void live_scale(unsigned char *p, unsigned int n, int volume)
+{
+    if (volume == 100)
+        return;
+    while (n--) {
+        int centered = (int)*p - 128;
+        /* -128..127 times 0..100 fits a signed 16-bit int. */
+        *p++ = (unsigned char)(128 + centered * volume / 100);
+    }
+}
+
+enum sbpcm_result sbpcm_play_live_file(const char *path)
+{
+    enum sbpcm_result result = SBPCM_FILE;
+    struct wave_info w = {0, 0, 0};
+    struct wave_source src = {-1, 0, 0, 0};
+    struct live_state live;
+    struct audio_errinfo stats;
+    unsigned long submitted = 0;
+    unsigned int n, chunk;
+    int in = -1, dsp = -1;
+    int32_t v;
+    void (*oldint)(int), (*oldterm)(int);
+
+    memset(&live, 0, sizeof(live));
+    live.volume = 100;
+    interrupted = 0;
+    oldint = signal(SIGINT, stop_playback);
+    if (oldint == SIG_ERR)
+        return SBPCM_IO;
+    oldterm = signal(SIGTERM, stop_playback);
+    if (oldterm == SIG_ERR) {
+        signal(SIGINT, oldint);
+        return SBPCM_IO;
+    }
+    in = open(path, O_RDONLY);
+    if (in < 0)
+        goto done;
+    result = SBPCM_FORMAT;
+    src.fd = in;
+    if (parse_wave(&src, &w) || interrupted)
+        goto done;
+    result = SBPCM_TTY;
+    if (live_prepare(&live))
+        goto done;
+    result = SBPCM_DEVICE;
+    dsp = open("/dev/dsp", O_WRONLY);
+    if (dsp < 0)
+        goto done;
+    result = SBPCM_CONFIG;
+    v = DSP_FMT_U8;
+    if (ioctl(dsp, SNDCTL_DSP_SETFMT, &v) < 0 || v != DSP_FMT_U8)
+        goto done;
+    v = 1;
+    if (ioctl(dsp, SNDCTL_DSP_CHANNELS, &v) < 0 || v != 1)
+        goto done;
+    v = (int32_t)w.rate;
+    if (ioctl(dsp, SNDCTL_DSP_SPEED, &v) < 0 ||
+        (unsigned long)v < PCM_MIN_RATE || (unsigned long)v > PCM_MAX_RATE)
+        goto done;
+    v = 0;
+    /* Smaller writes are padded to a DMA block by the auto-init driver.
+     * Refuse an unknown/oversized block rather than inventing silence. */
+    if (ioctl(dsp, SNDCTL_DSP_GETBLKSIZE, &v) < 0 || v <= 0 || v > PCM_BUFFER)
+        goto done;
+    chunk = (unsigned int)v;
+    puts("Live PCM: P/Space pause/resume; +/- volume; Q/Esc stop. Controls between DMA blocks.");
+    fflush(stdout);
+
+    result = SBPCM_IO;
+    while (submitted < w.samples && !interrupted) {
+        if (live_service(dsp, &live, submitted, w.samples))
+            goto done;
+        n = w.samples - submitted > chunk ? chunk :
+            (unsigned int)(w.samples - submitted);
+        if (read_all(in, pcm, n))
+            goto done;
+        live_scale(pcm, n, live.volume);
+        if (write_all(dsp, pcm, n))
+            goto done;
+        submitted += n;
+    }
+    if (interrupted || ioctl(dsp, SNDCTL_DSP_SYNC, 0) < 0 ||
+        ioctl(dsp, SNDCTL_DSP_GETERROR, &stats) < 0 || stats.play_underruns)
+        goto done;
+    result = SBPCM_OK;
+done:
+    if (interrupted)
+        result = SBPCM_CANCELED;
+    if (dsp >= 0) {
+        if (result != SBPCM_OK && ioctl(dsp, SNDCTL_DSP_RESET, 0) < 0)
+            result = SBPCM_IO;
+        if (close(dsp) < 0)
+            result = SBPCM_IO;
+    }
+    if (in >= 0 && close(in) < 0)
+        result = SBPCM_IO;
+    if (live_restore(&live))
+        result = SBPCM_IO;
     signal(SIGTERM, oldterm);
     signal(SIGINT, oldint);
     return result;

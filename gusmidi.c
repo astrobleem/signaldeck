@@ -29,7 +29,7 @@ static struct wave wave[NW];
 static struct zone zone[NZ];
 static unsigned nw,nz;
 static unsigned long dram_bytes,payload_at;
-static int bfd=-1,mfd=-1,owned,testing;
+static int bfd=-1,mfd=-1,owned,testing,live_controls;
 static unsigned master_volume=100;
 /* Original isolated note, four seconds held and four seconds silent,
  * used only by the no-device diagnostic. */
@@ -237,7 +237,7 @@ static int perform(void){SMF_EVENT e;int r,key,changed,quit=0;struct timeval sta
  if(gfctl_enabled){puts("+/- volume; Q/Esc/Ctrl+C stop.");fflush(stdout);}
  while(!canceled){t=elapsed(&start);if(t<last||t<0)return 0;last=t;now=(unsigned long)t;changed=0;
   while(r>0&&e.ms<=now&&!canceled){if(now-e.ms>late)late=now-e.ms;if(!midi_event(&e,now))return 0;processed++;r=smf_next(&e);if(r<0)return 0;}
-  if(testing&&now>=next_key){next_key=now+10UL;key=gfctl_key();if(key<0)return 0;
+  if((testing||live_controls)&&now>=next_key){next_key=now+10UL;key=gfctl_key();if(key<0)return 0;
    if(key=='q'){quit=1;break;}
    if(key=='+'){master_volume=master_volume>=90?100:master_volume+10;changed=1;}
    if(key=='-'){master_volume=master_volume<=10?0:master_volume-10;changed=1;}
@@ -261,7 +261,9 @@ static int perform(void){SMF_EVENT e;int r,key,changed,quit=0;struct timeval sta
 int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0;const char *mid=0,*bank=0;SMF_ULONG input_size;
  if(argc==2&&!strcmp(argv[1],"--help")){
   puts("Play MIDI on Gravis GF1 with a local prepared sample bank.\n"
-       "Usage: playgus [--check] FILE.MID FILE.GFB | playgus --test\n"
+       "Usage: playgus [--check|--live] FILE.MID FILE.GFB | playgus --test\n"
+       "--live enables +/- volume (0-100%) and Q/Esc stop on a terminal.\n"
+       "GF1 live controls do not offer cursor-preserving pause/resume.\n"
        "--check validates both files and mappings without hardware access.\n"
        "--test runs a built-in silent timed note/volume diagnostic, no hardware.\n"
        "Silent tester: +/- adjust model volume; Q/Esc/Ctrl+C stop.\n"
@@ -270,10 +272,11 @@ int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0
        "In the deck, use L and choose a local song.mid alongside song.gfb.");return 0;}
  if(argc==2&&!strcmp(argv[1],"--test"))testing=1;
  else if(argc==4&&!strcmp(argv[1],"--check")){check=1;mid=argv[2];bank=argv[3];}
+ else if(argc==4&&!strcmp(argv[1],"--live")&&argv[2][0]!='-'&&argv[3][0]!='-'){live_controls=1;mid=argv[2];bank=argv[3];}
  /* Reserved diagnostic/help options cannot fall through to the device
   * playback path when an argument is missing or extra. */
- else if(argc==3&&strcmp(argv[1],"--test")&&strcmp(argv[1],"--check")&&strcmp(argv[1],"--help")){mid=argv[1];bank=argv[2];}
- else{fputs("Usage: playgus [--check] song.mid song.gfb | playgus --test\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
+ else if(argc==3&&strcmp(argv[1],"--test")&&strcmp(argv[1],"--check")&&strcmp(argv[1],"--help")&&strcmp(argv[1],"--live")){mid=argv[1];bank=argv[2];}
+ else{fputs("Usage: playgus [--check|--live] song.mid song.gfb | playgus --test\nGravis GF1 mode, base 240h, real-mode ELKS. Ctrl+C stops.\n",stderr);return 2;}
  signal(SIGINT,sigstop);signal(SIGTERM,sigstop);signal(SIGHUP,sigstop);if(!check&&!testing)status_init();
  if(testing){test_bank();input_size=sizeof(test_midi);puts("GF1 diagnostic: isolated note, then silence; no device access.");}
  else{
@@ -286,9 +289,10 @@ int main(int argc,char **argv){struct stat st;struct utsname os;int check=0,ok=0
  if(check){ok=1;goto done;}
  if(testing){ok=perform();goto done;}
  if(canceled||uname(&os)||strcmp(os.machine,"ibmpc i8086")||!real_mode()){fputs("GF1 requires IBM PC real-mode ELKS; no I/O performed\n",stderr);goto done;}
+ if(live_controls&&(!isatty(0)||gfctl_prepare())){fputs("GF1 live controls require a working terminal; no I/O performed\n",stderr);goto done;}
  if(!probe()){fputs("Configured GF1 at 240h absent or insufficient DRAM; no reset/DAC enabled\n",stderr);goto done;}
  puts("GF1 identity and required DRAM range verified");initialize();
  if(!upload()){fprintf(stderr,"GF1 DRAM upload/readback incomplete: %lu/%lu\n",written,verified);goto done;}
  printf("GF1 DRAM verified: %lu bytes\n",verified);reg8(0x4c,3);ok=perform();
- done:if(testing&&gfctl_restore()){fputs("Could not restore terminal settings.\n",stderr);ok=0;}smf_close();cleanup();if(written&&quiet_voices!=NV)ok=0;return canceled?130:(ok?0:1);
+ done:if((testing||live_controls)&&gfctl_restore()){fputs("Could not restore terminal settings.\n",stderr);ok=0;}smf_close();cleanup();if(written&&quiet_voices!=NV)ok=0;return canceled?130:(ok?0:1);
 }

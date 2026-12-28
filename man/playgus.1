@@ -3,7 +3,7 @@
 playgus \- play MIDI on Gravis GF1 using a prepared sample bank
 .SH SYNOPSIS
 .B playgus
-[--check] \fIfile.mid file.gfb\fR
+[--check|--live] \fIfile.mid file.gfb\fR
 .SH DESCRIPTION
 Requires real-mode IBM PC ELKS and compatible Gravis GF1 hardware,
 including PicoGUS in GUS mode, configured at base 240h.
@@ -16,6 +16,11 @@ and choose G when the helper and readable bank are available.
 .TP
 .B --check
 Check both files and sample mappings without accessing hardware.
+.TP
+.B --live
+Use an interactive terminal for plus/minus master volume (0 to 100 percent)
+and Q/Esc to stop. Volume zero mutes while the score continues; there is no
+cursor-preserving pause/resume. The ordinary invocation is unchanged.
 .SH PRECAUTIONS
 Use only the configured idle GF1 device. Its extended registers use
 342h through 347h; do not play if another device, such as PicoMEM NE2000

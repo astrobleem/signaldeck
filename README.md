@@ -99,10 +99,20 @@ No SoundFont or general-purpose sample bank is included. The helper rejects
 unsupported or oversized banks before playback. Native ELKS/QEMU playback
 and stop were tested; physical GF1/PicoGUS MIDI testing is pending.
 
-SignalDeck [v0.2.0](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.0)
-includes the MIDI helpers and is now available as the stable `sigdeck` package
-in the official EPT repository. Check `playmidi --help` and
-`playgus --help` on ELKS.
+For direct terminal playback in a build from this source, use
+`playgus --live file.mid file.gfb`. **+/-** changes the master volume
+from 0 to 100 percent without changing MIDI controls, and **Q/Esc** stops
+cleanly. Volume zero mutes the voices while the score continues; GF1
+live controls do not offer cursor-preserving pause/resume. The ordinary
+`playgus file.mid file.gfb` command retains its existing behavior.
+These controls were exercised with QEMU's virtual GUS, not physical hardware.
+
+SignalDeck [v0.2.1](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.1)
+includes the new direct `--live` controls and silent playback diagnostics.
+The official EPT `sigdeck` recipe remains on v0.2.0 until updated separately.
+Check `playmidi --help`, `playpcm --help` and `playgus --help` on ELKS.
+The direct `--live` modes require a build from v0.2.1 or newer; they are not
+part of the existing v0.2.0 binaries.
 
 ## Install with EPT
 
@@ -318,6 +328,13 @@ hardware envelope drops out half way through the fade.
 - **Tandy 1000 EX**: raw single-chip SN76489-style PSG stream at 3.579545 MHz.
 - **Sound Blaster PCM**: uncompressed 8-bit unsigned mono WAV, 4–20 kHz,
   through a working ELKS `/dev/dsp`. Use a kernel with its Sound Blaster PCM driver.
+  For direct terminal playback, `playpcm --live file.wav` enables **P/Space**
+  to pause or resume, **+/-** for 0–100 percent volume, and **Q/Esc** to stop.
+  Pause first drains the accepted DMA blocks, retaining the next unread
+  sample; queued audio can delay control response. Volume affects later
+  submitted samples, and stop may discard queued audio. The ordinary
+  `playpcm file.wav` command is unchanged. These controls were tested with
+  QEMU's virtual Sound Blaster, not physical hardware.
 - **AdLib / Sound Blaster OPL2**: raw single YM3812 stream at
   3.579545 MHz and a confirmed idle OPL2-compatible interface at 388h;
   melodic and rhythm-mode playback, without OPL3 or CSM. This is not a PCM mode.
