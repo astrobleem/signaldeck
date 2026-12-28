@@ -25,6 +25,7 @@ struct mod_player {
 static const struct mod_player mod_players[] = {
     {"f","F OPL2/FM",SD_BIN SD_OPL_CMD,"--adlib-388"},
     {"t","T Tandy PSG",SD_BIN SD_TANDY_CMD,"--tandy-ex"},
+    {"v","V Twin Tandy PSG (C0h + 2C0h)",SD_BIN SD_TWIN_CMD,"--tandy-ex"},
     {"p","P PC-98 26K",SD_BIN SD_PC98_CMD,"--pc98-26k"},
     {"s","S PC speaker (one voice)",SD_BIN SD_SPEAKER_CMD,"--speaker"}
 };
@@ -43,7 +44,10 @@ static int mod_run_player(const struct mod_player *player, const char *file, int
                 _exit(127);
             if(fd>STDERR_FILENO) close(fd);
         }
-        execl(player->helper,player->helper,checking?"--check":player->mode,file,(char *)0);
+        if (player->key[0]=='v')
+            execl(player->helper,player->helper,checking?"--check":player->mode,"--psg2","2c0",file,(char *)0);
+        else
+            execl(player->helper,player->helper,checking?"--check":player->mode,file,(char *)0);
         _exit(127);
     }
     if(pid<0) return -1;

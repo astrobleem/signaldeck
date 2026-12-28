@@ -133,3 +133,15 @@ Use S in the full deck or Ctrl+C in the compact queue or direct player
 to stop/mute. Select only an installed, idle, explicitly compatible
 sound device.
 No example MIDI files or sample banks are installed by this package.
+
+.SH TWIN PSG VGM
+Install the optional playtwin helper for a Tandy EX with the second
+PicoMEM PSG enabled at 2C0h. For silent validation:
+.PP
+.B playtwin --check --psg2 2c0 FILE.VGM
+.PP
+For the full console deck:
+.PP
+.B playvgm --deck --tandy-stream --psg2 2c0 FILE.VGM
+.PP
+Single-PSG VGM still uses playtand.

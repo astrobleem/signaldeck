@@ -27,7 +27,7 @@
 
 static unsigned char image[MAX_FILE + 1];
 static volatile unsigned char stopped, signal_stop;
-static unsigned char touched, psg, pcm, opl, ssg, pcstream, tstream;
+static unsigned char touched, psg, pcm, opl, ssg, pcstream, tstream, twin_vgm;
 static unsigned char unified, module, speaker, midi, chamber, stage_bank, fm_midi, gus_midi, twin_midi, midi26, reference_bank, focus_midi;
 static unsigned char advance;      /* 0 once, 1 next track, 2 repeat all */
 #define STREAMING (pcstream || tstream || speaker || midi)
@@ -662,10 +662,10 @@ static unsigned long rd32(const unsigned char *p)
 /* Drain helper status records; paint at most once per 10 Hz tick. */
 static void stream_status(int fd)
 {
-    static unsigned char rec[STATUS_SIZE];
+    static unsigned char rec[TWIN_STATUS_SIZE];
     static unsigned int have;
     static unsigned char dirty, slice, clock_force;
-    unsigned char b[STATUS_SIZE * 3];
+    unsigned char b[TWIN_STATUS_SIZE * 3];
     unsigned long tick;
     unsigned int i, ch;
     int got, fresh = 0, clock_total = 0;
@@ -676,12 +676,12 @@ static void stream_status(int fd)
     }
     while ((got = read(fd, b, sizeof(b))) > 0) {
         for (i = 0; i < (unsigned int)got; ++i) {
-            if ((have == 0 && b[i] != 'S') || (have == 1 && b[i] != 'D')) {
+            if ((have == 0 && b[i] != 'S') || (have == 1 && b[i] != (twin_vgm ? 'T' : 'D'))) {
                 have = b[i] == 'S';   /* resynchronise on the magic */
                 continue;
             }
             rec[have++] = b[i];
-            if (have < STATUS_SIZE)
+            if (have < (twin_vgm ? TWIN_STATUS_SIZE : STATUS_SIZE))
                 continue;
             have = 0;
             if (rd32(rec + 8) != total) {
@@ -689,12 +689,30 @@ static void stream_status(int fd)
                 clock_total = 1;
             }
             shown = rd32(rec + 4);
-            meter_known = rec[2];
-            meter_env = rec[3];
-            for (ch = 0; ch < STATUS_CHANNELS; ++ch) {
-                meters[ch] = rec[12 + ch];
-                if (rec[18 + ch] > meter_hi[ch])
-                    meter_hi[ch] = rec[18 + ch];   /* peaks from every record */
+            if (twin_vgm) {
+                /* Compress eight independent levels to the existing four
+                 * A tones/noise, B tones/noise group meters. */
+                unsigned int j, group;
+                meter_known = meter_env = 0;
+                memset(meters, 0, sizeof(meters));
+                for (j = 0; j < TWIN_STATUS_CHANNELS; ++j) {
+                    group = (j >= 4 ? 2 : 0) + ((j & 3) == 3);
+                    if (rec[2] & (1 << j)) {
+                        meter_known |= 1 << group;
+                        if (rec[12+j] > meters[group])
+                            meters[group] = rec[12+j];
+                        if (rec[20+j] > meter_hi[group])
+                            meter_hi[group] = rec[20+j];
+                    }
+                }
+            } else {
+                meter_known = rec[2];
+                meter_env = rec[3];
+                for (ch = 0; ch < STATUS_CHANNELS; ++ch) {
+                    meters[ch] = rec[12 + ch];
+                    if (rec[18 + ch] > meter_hi[ch])
+                        meter_hi[ch] = rec[18 + ch];   /* peaks from every record */
+                }
             }
             fresh = 1;
         }
@@ -726,6 +744,19 @@ static void stream_status(int fd)
     }
 }
 
+/* Dispatch to the dual helper only on a genuine dual PSG header.
+ * The helper then validates every command before accessing sound. */
+static int twin_score(const char *path)
+{
+    unsigned char h[16];
+    int fd=open(path,O_RDONLY);
+    int n;
+    if(fd<0)return 0;
+    n=read(fd,h,sizeof(h));close(fd);
+    return n==sizeof(h) && !memcmp(h,"Vgm ",4) &&
+        rd32(h+8)>=0x151UL && rd32(h+12)==(0x40000000UL|3579545UL);
+}
+
 static const char *delegate_track(const char *path)
 {
     pid_t child, got;
@@ -736,6 +767,8 @@ static const char *delegate_track(const char *path)
     if(gus_midi&&(!sd_gus_bank(path,bank,sizeof(bank))||stat(bank,&bst)||!S_ISREG(bst.st_mode)||access(bank,R_OK)))
         return "Matching GF1 bank missing";
     stream_ready_next = 0;
+    if (twin_vgm && !twin_score(path))
+        return "Not a dual Tandy PSG VGM";
     if (STREAMING && !pipe(pipefd) &&
         fcntl(pipefd[0], F_SETFL, fcntl(pipefd[0], F_GETFL) | O_NONBLOCK) < 0) {
         close(pipefd[0]);
@@ -751,7 +784,7 @@ static const char *delegate_track(const char *path)
         return "Cannot start audio helper";
     }
     if (!child) {
-        char *args[7], loops[4];
+        char *args[9], loops[4];
         int n = 2;
         signal(SIGTERM, SIG_DFL);
         if (stopped)
@@ -776,7 +809,7 @@ static const char *delegate_track(const char *path)
         if(gus_midi){execl(SD_BIN SD_GUS_CMD,SD_BIN SD_GUS_CMD,path,bank,(char *)0);_exit(127);}
         args[0] = pcm ? SD_BIN SD_PCM_CMD : module ? SD_BIN SD_MODULE_CMD :
                   midi ? SD_BIN SD_MIDI_CMD : speaker ? SD_BIN SD_SPEAKER_CMD : pcstream ? SD_BIN SD_PC98_CMD :
-                  tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
+                  twin_vgm ? SD_BIN SD_TWIN_CMD : tstream ? SD_BIN SD_TANDY_CMD : SD_BIN SD_OPL_CMD;
         args[1] = pcm ? (char *)path : module ? "--sb" : midi ? (speaker==2?"--speaker-arp":speaker?"--speaker":midi26?"--pc98-26k":fm_midi?"--adlib-388":twin_midi?"--tandy-twin":"--tandy-ex") : speaker ? "--speaker" :
                   pcstream ? "--pc98-26k" : tstream ? "--tandy-ex" : "--adlib-388";
         if (STREAMING && !speaker && !midi && advance) {
@@ -788,6 +821,7 @@ static const char *delegate_track(const char *path)
             args[n++] = "--loops";
             args[n++] = loops_n < 10 ? loops + 1 : loops;
         }
+        if (twin_vgm) { args[n++]="--psg2"; args[n++]="2c0"; }
         if (midi && reference_bank) args[n++]="--reference";
         else if (midi && stage_bank) args[n++]="--stage";
         else if (midi && chamber) args[n++]="--chamber";
@@ -872,7 +906,7 @@ static char *queue_paths[LIB_QUEUE];
 
 static void library_mode(void)
 {
-    psg=ssg=pcm=opl=module=pcstream=tstream=speaker=midi=chamber=stage_bank=fm_midi=gus_midi=twin_midi=midi26=reference_bank=focus_midi=0;
+    psg=ssg=pcm=opl=module=pcstream=tstream=twin_vgm=speaker=midi=chamber=stage_bank=fm_midi=gus_midi=twin_midi=midi26=reference_bank=focus_midi=0;
     meters_clear();
     shown=total=0;
     title[0]=0;
@@ -895,6 +929,7 @@ static void library_mode(void)
     case 'm': module=1; chip="SOUND BLASTER / MOD"; break;
     case 's': speaker=1; chip="PC SPEAKER / MONO"; break;
     case 't': tstream=1; chip="TANDY / PSG STREAM"; break;
+    case 'v': tstream=twin_vgm=1; chip="TANDY / TWIN PSG STREAM"; break;
     case 'p': pcstream=1; chip="PC-98 / 26K STREAM"; break;
     case 'f': opl=1; chip="ADLIB / YM3812 FM"; break;
     case 'w': pcm=1; chip="SOUND BLASTER / PCM"; break;
@@ -912,8 +947,9 @@ static int add_pick(const struct sd_pick *r)
     if (r->mode=='m') { if (strcasecmp(ext,".mod")) return 0; }
     else if (r->mode&&strchr("abijrcogxheynu",r->mode)) { if (strcasecmp(ext,".mid")) return 0; }
     else if (r->mode=='w') { if (strcasecmp(ext,".wav")) return 0; }
-    else if (!strchr("stpf",r->mode) || !r->mode || strcasecmp(ext,".vgm")) return 0;
+    else if (!strchr("stpfv",r->mode) || !r->mode || strcasecmp(ext,".vgm")) return 0;
     if(r->mode&&strchr("abjru",r->mode)){struct utsname os;if(uname(&os)||strcmp(os.machine,"ibmpc i8086"))return 0;}
+    if(r->mode=='v' && !twin_score(r->name)) return 0;
     if(r->mode=='n'){struct utsname os;if(uname(&os)||strcmp(os.machine,"pc-98 i8086"))return 0;}
     if(r->mode=='g'){char bank[13];if(!sd_gus_bank(r->name,bank,sizeof(bank))||stat(bank,&st)||!S_ISREG(st.st_mode)||access(bank,R_OK))return 0;}
     for (i=0;i<(unsigned)count;++i)
@@ -1042,7 +1078,7 @@ static int run_deck(void)
                 note = pcm || module ? "Streaming to /dev/dsp" :
                        speaker ? "PC speaker / one voice" :
                        opl ? "Direct to OPL2 at 388h" : pcstream ? "Streaming to YM2203" :
-                       midi ? (midi26?"MIDI / 26K at 188h":gus_midi?"MIDI / GF1 at 240h":fm_midi?"MIDI / OPL2 at 388h":twin_midi?"MIDI / C0h + 2C0h":"MIDI / Tandy PSG") : tstream ? "Streaming to PSG" : "Direct to sound chip";
+                       midi ? (midi26?"MIDI / 26K at 188h":gus_midi?"MIDI / GF1 at 240h":fm_midi?"MIDI / OPL2 at 388h":twin_midi?"MIDI / C0h + 2C0h":"MIDI / Tandy PSG") : twin_vgm ? "Streaming to C0h + 2C0h" : tstream ? "Streaming to PSG" : "Direct to sound chip";
                 dashboard();
                 d_loops = advance ? loops_n : 0;
                 result = DELEGATED ? delegate_track(files[selected]) : play_vgm();
@@ -1096,6 +1132,7 @@ static const char usage_text[] =
     "  --tandy-ex: Tandy 1000 EX PSG (VGM).\n"
     "Deck-only modes: --sb-pcm (WAV), --adlib-388 (VGM),\n"
     "  --pc98-stream (VGM [--percussion FILE.CUE]), --tandy-stream (VGM).\n"
+    "  --tandy-stream --psg2 2c0 (dual PSG VGM; explicit opt-in).\n"
     "Select the mode matching your sound hardware.\n"
     "Use --library for the mixed queue, Modland browse and saved-track deck.\n";
 
@@ -1138,6 +1175,13 @@ int main(int argc, char **argv)
     } else if (ui && !strcmp(argv[arg], "--tandy-stream")) {
         tstream = 1;
         chip = "TANDY / PSG STREAM";
+        if (argc > arg+1 && !strcmp(argv[arg+1],"--psg2")) {
+            if (argc <= arg+3 || strcmp(argv[arg+2],"2c0"))
+                goto usage;
+            twin_vgm=1;
+            chip="TANDY / TWIN PSG STREAM";
+            arg+=2;
+        }
     } else if (ui && !strcmp(argv[arg], "--pc98-stream")) {
         pcstream = 1;
         chip = "PC-98 / 26K STREAM";

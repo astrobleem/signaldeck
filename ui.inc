@@ -196,7 +196,7 @@ static void update_meter_rows(int force, unsigned int from, unsigned int to)
         if (force) {
             cursor(y, 4);
             fputs(C_AQUA, stdout);
-            field(gus_midi ? "VOICES" : speaker ? "VOICE" : twin_midi ? twin_labels[i] : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
+            field(gus_midi ? "VOICES" : speaker ? "VOICE" : (twin_midi || twin_vgm) ? twin_labels[i] : psg_rows() ? psg_labels[i] : fm_midi ? fm_group_labels[i] : fm_labels[i], 8);
             cursor(y, 17);
             fputs(C_RESET "[", stdout);
             cursor(y, 18 + BAR_CELLS);
@@ -298,7 +298,7 @@ static int deck_layout(void)
 
 static int meter_style(void)
 {
-    return gus_midi ? 1 : speaker ? 2 : twin_midi ? 6 : psg_rows() ? 3 : fm_midi ? 4 : 5;
+    return gus_midi ? 1 : speaker ? 2 : (twin_midi || twin_vgm) ? 6 : psg_rows() ? 3 : fm_midi ? 4 : 5;
 }
 
 static const char *activity_label(void)

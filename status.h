@@ -18,5 +18,8 @@
 #define STATUS_FD 3
 #define STATUS_SIZE 24
 #define STATUS_CHANNELS 6
+/* Twin helper uses ST records, independent from the existing SD protocol. */
+#define TWIN_STATUS_SIZE 28
+#define TWIN_STATUS_CHANNELS 8
 
 #endif

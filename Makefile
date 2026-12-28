@@ -5,8 +5,8 @@ CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
 # EPT_83=1 is the existing recipe; EPT_83=2 opts into the descriptive names.
-OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay midiplay playgus
-NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand playmidi playgus
+OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay midiplay playgus playtwin
+NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand playmidi playgus playtwin
 BINS = $(OLD_BINS)
 ifeq ($(EPT_83),1)
 CPPFLAGS += -DSD_EPT_83
@@ -47,6 +47,8 @@ $(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
 $(eval $(call program,opl2play,playopl2,opl2play.c,opl-port.h,))
 $(eval $(call program,26kplay,play26k,26kplay.c,stream.inc ptime.inc fade.inc overlay.inc status.inc status.h opn-port.h,))
 $(eval $(call program,tandyplay,playtand,tandyplay.c,stream.inc ptime.inc fade.inc status.inc status.h,))
+# Previously qualified dual PSG helper; isolate its cache and status protocol.
+$(eval $(call program,playtwin,playtwin,twin/playtwin.c,twin/stream.inc twin/ptime.inc twin/fade.inc twin/status.inc twin/status.h twin/cache.inc twin/play.inc,))
 
 MIDI_SRC = midiplay.c midi/SMF.C midi/MIDISYN.C midi/INSTR.C midi/OPLMIDI.C midi/TWINPSG.C midi/PSGOUT.C midi/OPNMIDI.C
 MIDI_HDR = $(wildcard midi/*.H) midi/gm168.h midi/gmopl.h midi/gm26.h midi/pitgm.h midi/pitplay.h status.inc status.h ptime.inc opl-port.h opn-port.h

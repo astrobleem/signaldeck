@@ -107,12 +107,13 @@ live controls do not offer cursor-preserving pause/resume. The ordinary
 `playgus file.mid file.gfb` command retains its existing behavior.
 These controls were exercised with QEMU's virtual GUS, not physical hardware.
 
-SignalDeck [v0.2.1](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.1)
-includes the new direct `--live` controls and silent playback diagnostics.
-The official EPT `sigdeck` recipe remains on v0.2.0 until updated separately.
-Check `playmidi --help`, `playpcm --help` and `playgus --help` on ELKS.
-The direct `--live` modes require a build from v0.2.1 or newer; they are not
-part of the existing v0.2.0 binaries.
+SignalDeck [v0.2.2](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.2)
+adds the optional twin-PSG VGM helper and explicit dual-PSG selection.
+The direct `--live` controls and silent playback diagnostics introduced in
+v0.2.1 remain unchanged. The hosted EPT package is built separately;
+check `ept list` for its available stable version.
+Check `playmidi --help`, `playpcm --help`, `playgus --help` and
+`playtwin --help` on ELKS when the matching helper is installed.
 
 ## Install with EPT
 
@@ -125,7 +126,7 @@ using either full or tiny EPT:
 ept list
 ```
 
-Install and launch the stable package (currently v0.2.0):
+Install and launch the available stable package:
 
 ```sh
 ept install sigdeck
@@ -441,3 +442,13 @@ playback: `playvgm --pc98-26k track.vgm` and
 `playvgm --tandy-ex track.vgm` (or `elksvgm` in existing builds).
 
 Prebuilt executables and music files are not included.
+
+### Twin Tandy VGM (optional helper)
+
+Build/install the separate `playtwin` helper for dual-PSG VGM scores on an
+EX with the PicoMEM PSG enabled at 2C0h. This is explicit, never selected
+for a single-chip score. `playtwin --check --psg2 2c0 FILE.VGM` validates
+without audio output. `playvgm --deck --tandy-stream --psg2 2c0 FILE.VGM`
+uses the native two-chip helper. The browser offers the twin choice only
+if the installed helper accepts the file. Single-chip VGM options and
+twin MIDI behavior are unchanged.
