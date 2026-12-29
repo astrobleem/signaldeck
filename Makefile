@@ -5,8 +5,8 @@ CPPFLAGS += -I$(ELKS)/include -I$(ELKS)/elks/include -I$(ELKS)/libc/include
 CFLAGS += -Os -Wall -Wextra -Werror -march=i8086 -melks-libc -mregparmcall
 
 # EPT_83=1 is the existing recipe; EPT_83=2 opts into the descriptive names.
-OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay midiplay playgus playtwin
-NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand playmidi playgus playtwin
+OLD_BINS = signaldeck sdmodland sdunvgz sdpcspk sdmodplay elksvgm sbpcm opl2play 26kplay tandyplay midiplay playgus playtwin modems
+NEW_BINS = sigdeck modbrows unvgz playpc playmod playvgm playpcm playopl2 play26k playtand playmidi playgus playtwin modems
 BINS = $(OLD_BINS)
 ifeq ($(EPT_83),1)
 CPPFLAGS += -DSD_EPT_83
@@ -42,6 +42,8 @@ $(eval $(call program,sdmodland,modbrows,sdmodland.c,modland-http.inc modland-pl
 $(eval $(call program,sdunvgz,unvgz,sdunvgz.c vgz.c,vgz.h,-maout-stack=6144))
 $(eval $(call program,sdpcspk,playpc,pcspeaker-vgm.c,stream.inc ptime.inc status.inc status.h,))
 $(eval $(call program,sdmodplay,playmod,sdmodplay.c,sd-limits.h,))
+# Optional EMS source cache has the identical guarded player in a separate 8.3 helper.
+$(eval $(call program,modems,modems,sdmodplay.c,sd-limits.h sd-ems.h,-DSD_MOD_FULL_ONLY))
 $(eval $(call program,elksvgm,playvgm,elksvgm.c,ui.inc ptime.inc status.h sd-pick.h,))
 $(eval $(call program,sbpcm,playpcm,sbpcm.c sbpcm-main.c,sbpcm.h,))
 $(eval $(call program,opl2play,playopl2,opl2play.c,opl-port.h,))

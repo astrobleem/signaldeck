@@ -14,6 +14,13 @@
 #ifndef SD_MOD_HOST_TEST
 #include <sys/audio.h>
 #include <sys/ioctl.h>
+#ifndef SD_MOD_FULL_ONLY
+#include <stdlib.h>
+#endif
+#ifdef SD_MOD_FULL_ONLY
+#include <sys/stat.h>
+#include "sd-ems.h"
+#endif
 #endif
 
 #define RATE 11025
@@ -48,13 +55,23 @@ static unsigned songlen, order, row, speed=6, tempo=125, rate=RATE;
 static unsigned jump, nextrow, pattern_delay;
 static int loaded=-1, fd, failed;
 static volatile unsigned char stopped;
+#ifdef SD_MOD_FULL_ONLY
+/* An opt-in owned byte store, never a page-frame mapping. */
+static int ems_fd=-1, ems_ready;
+static unsigned short ems_handle, ems_pages, ems_free_before;
+static unsigned long ems_len, ems_reads, ems_bytes;
+#endif
 
 static unsigned word(const unsigned char *p)
 {
     return ((unsigned)p[0]<<8) | p[1];
 }
 
+#ifdef SD_MOD_FULL_ONLY
+static int file_at(long where, void *dest, unsigned bytes)
+#else
 static int at(long where, void *dest, unsigned bytes)
+#endif
 {
     unsigned char *p=dest;
     int n;
@@ -68,6 +85,35 @@ static int at(long where, void *dest, unsigned bytes)
     }
     return !bytes;
 }
+
+#ifdef SD_MOD_FULL_ONLY
+static int ems_copy(unsigned op,unsigned long where,void *dest,unsigned bytes)
+{
+    struct ems_xfer x;
+    if(stopped || ems_fd<0 || !ems_handle || where>ems_len ||
+       (unsigned long)bytes>ems_len-where) return 0;
+    if(!bytes) return 1;
+    x.handle=ems_handle;
+    x.offset=where;
+    x.count=bytes;
+    x.buf=(char *)dest;
+    return ioctl(ems_fd,op,&x)==0;
+}
+
+static int at(long where, void *dest, unsigned bytes)
+{
+    if(ems_ready) {
+        if(where<0 || !ems_copy(EMS_READ,(unsigned long)where,dest,bytes)) {
+            failed=1;
+            return 0;
+        }
+        ++ems_reads;
+        ems_bytes+=bytes;
+        return 1;
+    }
+    return file_at(where,dest,bytes);
+}
+#endif
 
 static int instrument(const unsigned char *p)
 {
@@ -83,7 +129,11 @@ static int song(void)
 {
     unsigned i,j,n=0,w,p;
     unsigned long pos,total,length,start,end;
+#ifdef SD_MOD_FULL_ONLY
+    long size=ems_ready?(long)ems_len:lseek(fd,0L,SEEK_END);
+#else
     long size=lseek(fd,0L,SEEK_END);
+#endif
     if(size<2108L || (unsigned long)size>SD_MOD_MAX || !at(0L,header,sizeof(header)))
         return 0;
     if(memcmp(header+1080,"M.K.",4) && memcmp(header+1080,"M!K!",4) &&
@@ -345,6 +395,7 @@ static void mix(unsigned char *out,unsigned n)
         out[i]=(unsigned char)(128+(mixbuf[i]>>8));
 }
 
+#ifndef SD_MOD_FULL_ONLY
 static int stream(int dst,unsigned block)
 {
     unsigned tick,d,used=0,remain;
@@ -400,11 +451,33 @@ int main(int argc,char **argv)
 #ifndef SD_MOD_HOST_TEST
     int32_t mode;
     struct audio_errinfo stats;
+    /* Keep the ordinary player small: replace it with the opt-in helper
+     * only on an explicit request. Never fall back to disk after selection. */
+    if(argc==3 && (!strcmp(argv[1],"--sb") || !strcmp(argv[1],"--sbems"))) {
+        const char *select=getenv("SD_MOD_EMS");
+        int want=!strcmp(argv[1],"--sbems");
+        if(!want && select && *select) {
+            if(!strcmp(select,"1")) want=1;
+            else if(strcmp(select,"0")) {
+                fputs("SD_MOD_EMS must be 0 or 1; audio never opened.\n",stderr);
+                return 1;
+            }
+        }
+        if(want) {
+            execl(SD_BIN "modems","modems","--sbems",argv[2],(char *)0);
+            perror("Cannot start EMS MOD helper; audio never opened");
+            return 1;
+        }
+    }
 #endif
     if (sd_show_help(argc, argv,
         "Play or validate a four-channel ProTracker MOD (31 samples, each below 64 KiB).\n"
-        "Usage: " SD_MODULE_CMD " --sb FILE.MOD | --check FILE.MOD\n"
+        "Usage: " SD_MODULE_CMD " --sb FILE.MOD | --sbems FILE.MOD | --check FILE.MOD\n"
         "--sb mixes live through the ELKS Sound Blaster PCM driver (/dev/dsp).\n"
+#ifndef SD_MOD_HOST_TEST
+        "--sbems stages the source in EMS; unavailable EMS refuses before audio.\n"
+        "Set SD_MOD_EMS=1 to select EMS for ordinary SignalDeck MOD playback.\n"
+#endif
         "--check validates the track without touching sound hardware.\n"))
         return 0;
     if(argc!=3 || (!check && strcmp(argv[1],"--sb"))) return 2;
@@ -453,3 +526,314 @@ bad:
     close(dst);close(fd);return 1;
 #endif
 }
+#else
+/* Optional private guarded-playback entry. The ordinary public player and
+ * mixer remain unchanged; the bounded helper never accepts --sb. */
+#define FULL_LIMIT 270U
+#define FULL_FAIL 1
+#define FULL_CAP 3
+#define FULL_STOP 130
+static volatile unsigned char expired;
+static unsigned long sent, generated, rows, underruns;
+static unsigned blocks;
+static int own_error, cap;
+
+static void guarded_stop(int sig)
+{
+    if(sig==SIGALRM) expired=1;
+    stopped=1;
+}
+
+/* Release only the process-owned handle and file descriptors. The ordinary
+ * last-close contract also releases allocations if an explicit free fails. */
+static int ems_release(void)
+{
+    int ok=1;
+    struct ems_info info;
+    if(fd>=0) {
+        if(close(fd)<0) ok=0;
+        fd=-1;
+    }
+    if(ems_fd>=0) {
+        if(ems_handle) {
+            if(ioctl(ems_fd,EMS_FREE,ems_handle)<0) ok=0;
+            else if(ioctl(ems_fd,EMS_GETINFO,&info)<0 ||
+                    info.free!=ems_free_before) ok=0;
+            else printf("EMS RELEASE pages=%u free=%u\n",ems_pages,info.free);
+            ems_handle=0;
+        }
+        if(close(ems_fd)<0) ok=0;
+        ems_fd=-1;
+    }
+    ems_ready=0;
+    return ok;
+}
+
+/* Store the original source bytes, not rendered PCM. Validate the entire
+ * completed copy in a second pass before closing the disk file. Use existing
+ * mixer scratch buffers only during preflight. No fall back to disk. */
+static int ems_stage(void)
+{
+    struct ems_info info;
+    struct stat st;
+    long size;
+    unsigned short request;
+    unsigned long where;
+    unsigned n;
+    if(fstat(fd,&st)<0 || !S_ISREG(st.st_mode)) {
+        puts("EMS PREFLIGHT requires a regular file");
+        return 0;
+    }
+    size=lseek(fd,0L,SEEK_END);
+    if(size<2108L || (unsigned long)size>SD_MOD_MAX ||
+       size!=st.st_size) {
+        puts("EMS PREFLIGHT invalid source size");
+        return 0;
+    }
+    ems_len=(unsigned long)size;
+    ems_pages=(unsigned short)((ems_len+EMS_PAGE_SIZE-1UL)/EMS_PAGE_SIZE);
+    if(!ems_pages || ems_pages>EMS_MAX_PAGES) return 0;
+    ems_fd=open("/dev/ems",O_RDWR);
+    if(ems_fd<0) {
+        printf("EMS unavailable (errno=%d)\n",errno);
+        return 0;
+    }
+    if(ioctl(ems_fd,EMS_GETINFO,&info)<0 || !info.pages ||
+       info.pages>EMS_MAX_PAGES || info.free>info.pages ||
+       info.free<ems_pages) {
+        puts("EMS PREFLIGHT insufficient or invalid capacity");
+        return 0;
+    }
+    ems_free_before=info.free;
+    request=ems_pages;
+    if(ioctl(ems_fd,EMS_ALLOC,&request)<0) {
+        perror("EMS contiguous allocation");
+        return 0;
+    }
+    /* The returned word is a handle, not an address or a page index. */
+    if(!request || request>EMS_MAX_HANDLES) {
+        puts("EMS PREFLIGHT invalid handle");
+        return 0;
+    }
+    ems_handle=request;
+    printf("EMS STAGE bytes=%lu pages=%u\n",ems_len,ems_pages);
+    fflush(stdout);
+    for(where=0;where<ems_len;where+=n) {
+        n=(ems_len-where>CACHE)?CACHE:(unsigned)(ems_len-where);
+        if(!file_at((long)where,out,n) || !ems_copy(EMS_WRITE,where,out,n)) {
+            puts("EMS PREFLIGHT stage failed");
+            return 0;
+        }
+    }
+    for(where=0;where<ems_len;where+=n) {
+        n=(ems_len-where>CACHE)?CACHE:(unsigned)(ems_len-where);
+        if(!file_at((long)where,out,n) || !ems_copy(EMS_READ,where,pattern,n) ||
+           memcmp(out,pattern,n)) {
+            puts("EMS PREFLIGHT verify failed");
+            return 0;
+        }
+    }
+    if(stopped || lseek(fd,0L,SEEK_END)!=size) return 0;
+    if(close(fd)<0) {
+        fd=-1;
+        puts("EMS PREFLIGHT source close failed");
+        return 0;
+    }
+    fd=-1;
+    ems_ready=1;
+    printf("EMS VERIFIED bytes=%lu; disk source closed\n",ems_len);
+    fflush(stdout);
+    return 1;
+}
+
+/* The kernel owns the DSP exclusively and supplies the typed error counter.
+ * Do not retry failed or partial writes: they might already have been accepted.
+ * GETERROR clears its counter, so accumulate every observed count. */
+static int guarded_stats(int dst)
+{
+    struct audio_errinfo stats;
+    if(ioctl(dst,SNDCTL_DSP_GETERROR,&stats)<0) {
+        own_error=1;
+        return 0;
+    }
+    if(stats.play_underruns<0) {
+        own_error=1;
+        return 0;
+    }
+    underruns+=(unsigned long)stats.play_underruns;
+    return !underruns && !stopped;
+}
+
+static int guarded_write(int dst,unsigned bytes)
+{
+    int n;
+    if(stopped || !bytes) return 0;
+    n=write(dst,out,bytes);
+    if(n>0 && n<=(int)bytes) sent+=(unsigned)n;
+    if(n!=(int)bytes) {
+        if(!stopped) own_error=1;
+        return 0;
+    }
+    ++blocks;
+    return guarded_stats(dst);
+}
+
+static int guarded_stream(int dst,unsigned block)
+{
+    const unsigned long limit=(unsigned long)rate*FULL_LIMIT;
+    unsigned tick,d,used=0,remain;
+    unsigned long frac=0,us;
+    while(order<songlen && !stopped && !failed) {
+        first();
+        for(d=0;d<=pattern_delay && !stopped && !failed;++d)
+            for(tick=0;tick<speed && !stopped && !failed;++tick) {
+                effects(tick);
+                us=((unsigned long)rate*5*256)/(2U*tempo)+frac;
+                remain=(unsigned)(us>>8);frac=us&255;
+                while(remain && !stopped && !failed) {
+                    unsigned chunk=block-used;
+                    if(chunk>remain) chunk=remain;
+                    if(chunk>MIX_RUN) chunk=MIX_RUN;
+                    if(generated>=limit || chunk>limit-generated) {
+                        cap=1;
+                        return 0;
+                    }
+                    mix(out+used,chunk);
+                    if(stopped || failed) return 0;
+                    used+=chunk;
+                    remain-=chunk;
+                    generated+=chunk;
+                    if(generated>=limit) {
+                        cap=1;
+                        return 0;
+                    }
+                    if(used==block) {
+                        if(!guarded_write(dst,used)) return 0;
+                        used=0;
+                    }
+                }
+            }
+        if(stopped || failed) return 0;
+        ++rows;
+        if(jump!=order) {
+            unsigned i;
+            for(i=0;i<4;++i) voices[i].loopcount=voices[i].looprow=0;
+        }
+        order=jump;row=nextrow;
+    }
+    if(stopped || failed || order!=songlen) return 0;
+    /* A short final write is part of the documented DSP ABI.  The count is
+     * the authored frames only, irrespective of any device-internal padding. */
+    if(used && !guarded_write(dst,used)) return 0;
+    return sent==generated;
+}
+
+int main(int argc,char **argv)
+{
+    int dst,ok=0,reset_rc=0,sync_rc=-1,close_rc=0,stats_ok=0;
+    int32_t mode;
+    unsigned block;
+    const int check=argc==3 && !strcmp(argv[1],"--check");
+    const int ems=argc==3 && !strcmp(argv[1],"--sbems");
+    if(sd_show_help(argc,argv,
+        "Play a complete four-channel ProTracker MOD within a 270s safety limit.\n"
+        "Usage: modems --sbfull|--sbems|--check FILE.MOD\n"
+        "--sbems first verifies the complete source in owned EMS pages.\n"
+        "Without EMS it refuses before opening audio, never falls back to disk.\n"
+        "Requires idle Sound Blaster /dev/dsp; Ctrl+C stops.\n"
+        "Limit or underrun is a failure, not a completed song.\n"))
+        return 0;
+    if(argc!=3 || (!check && !ems && strcmp(argv[1],"--sbfull"))) return 2;
+    fd=open(argv[2],O_RDONLY);
+    if(ems) {
+        if(fd<0 || signal(SIGINT,guarded_stop)==SIG_ERR ||
+           signal(SIGTERM,guarded_stop)==SIG_ERR ||
+           signal(SIGALRM,guarded_stop)==SIG_ERR) {
+            ems_release();
+            puts("EMS PREFLIGHT REFUSED; AUDIO NEVER OPENED");
+            return FULL_FAIL;
+        }
+        /* A separate bounded preflight, before the unchanged audio deadline. */
+        alarm(FULL_LIMIT);
+        if(!ems_stage() || !song() || stopped) {
+            alarm(0);
+            if(!ems_release()) puts("EMS RELEASE FAIL");
+            puts("EMS PREFLIGHT REFUSED; AUDIO NEVER OPENED");
+            return expired?FULL_CAP:stopped?FULL_STOP:FULL_FAIL;
+        }
+        alarm(0);
+        /* Count only subsequent reads for the live mixer. */
+        ems_reads=ems_bytes=0;
+        puts("EMS PREFLIGHT OK; mixer uses EMS only");
+        fflush(stdout);
+    } else {
+        if(fd<0 || !song()) {
+            fputs("Not a supported four-channel ProTracker MOD.\n",stderr);
+            if(fd>=0) close(fd);
+            return FULL_FAIL;
+        }
+        if(check) {close(fd);return 0;}
+        if(signal(SIGINT,guarded_stop)==SIG_ERR ||
+           signal(SIGTERM,guarded_stop)==SIG_ERR ||
+           signal(SIGALRM,guarded_stop)==SIG_ERR) {
+            close(fd);return FULL_FAIL;
+        }
+    }
+    /* One deadline around the entire device lifecycle. Kernel writes and
+     * sync are interruptible; no retry or re-arming can postpone this limit. */
+    alarm(FULL_LIMIT);
+    if(ems) {puts("EMS AUDIO OPEN BEGIN");fflush(stdout);}
+    dst=open("/dev/dsp",O_WRONLY);
+    if(dst<0) {
+        own_error=1;
+        alarm(0);
+        perror("Cannot open Sound Blaster /dev/dsp");
+        if(ems) {
+            if(!ems_release()) puts("EMS RELEASE FAIL");
+        } else close(fd);
+        return expired?FULL_CAP:stopped?FULL_STOP:FULL_FAIL;
+    }
+    mode=DSP_FMT_U8;
+    if(stopped || ioctl(dst,SNDCTL_DSP_SETFMT,&mode)<0 || mode!=DSP_FMT_U8) goto cleanup;
+    mode=1;
+    if(stopped || ioctl(dst,SNDCTL_DSP_CHANNELS,&mode)<0 || mode!=1) goto cleanup;
+    mode=RATE;
+    if(stopped || ioctl(dst,SNDCTL_DSP_SPEED,&mode)<0 || mode<10000 || mode>12000) goto cleanup;
+    rate=(unsigned)mode;
+    mode=0;
+    if(stopped || ioctl(dst,SNDCTL_DSP_GETBLKSIZE,&mode)<0 || mode<1 || mode>BLOCK) goto cleanup;
+    block=(unsigned)mode;
+    if(!guarded_stats(dst)) goto cleanup;
+    printf("Guarded MOD: %u Hz mono, 270s maximum. Ctrl+C stops.\n",rate);
+    fflush(stdout);
+    if(guarded_stream(dst,block) && !stopped) {
+        sync_rc=ioctl(dst,SNDCTL_DSP_SYNC,0);
+        if(sync_rc<0 && !stopped) own_error=1;
+        stats_ok=guarded_stats(dst);
+        ok=sync_rc==0 && stats_ok && !own_error && !failed && !stopped && !cap && !underruns;
+    }
+cleanup:
+    if(!ok || stopped) reset_rc=ioctl(dst,SNDCTL_DSP_RESET,0);
+    /* Observe unread errors after draining or stopping. */
+    stats_ok=guarded_stats(dst);
+    close_rc=close(dst);
+    alarm(0);
+    if(ems) {
+        printf("EMS MIX reads=%lu bytes=%lu; disk source remained closed\n",
+               ems_reads,ems_bytes);
+        if(!ems_release()) {puts("EMS RELEASE FAIL");own_error=1;}
+    } else close(fd);
+    printf("STATS:%lu underruns, %u blocks, %lu frames, %lu rows, order %u/%u\n",
+        underruns,blocks,sent,rows,order,songlen);
+    printf("SYNC:%d RESET:%d CLOSE:%d\n",sync_rc,reset_rc,close_rc);
+    if(reset_rc || close_rc || own_error || failed || underruns) {
+        puts("GUARD FAIL: playback or cleanup error");
+        return FULL_FAIL;
+    }
+    if(expired || cap) {puts("GUARD LIMIT: not complete");return FULL_CAP;}
+    if(stopped) {puts("GUARD STOP: not complete");return FULL_STOP;}
+    if(!ok || !stats_ok) {puts("GUARD FAIL: not complete");return FULL_FAIL;}
+    puts("GUARD PASS: natural end");
+    return 0;
+}
+#endif

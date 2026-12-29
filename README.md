@@ -107,11 +107,10 @@ live controls do not offer cursor-preserving pause/resume. The ordinary
 `playgus file.mid file.gfb` command retains its existing behavior.
 These controls were exercised with QEMU's virtual GUS, not physical hardware.
 
-SignalDeck [v0.2.2](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.2)
-adds the optional twin-PSG VGM helper and explicit dual-PSG selection.
-The direct `--live` controls and silent playback diagnostics introduced in
-v0.2.1 remain unchanged. The hosted EPT package is built separately;
-check `ept list` for its available stable version.
+SignalDeck [v0.2.3](https://github.com/astrobleem/signaldeck/releases/tag/v0.2.3)
+adds optional EMS source caching for MOD playback, retaining v0.2.2's
+twin-PSG VGM helper and the existing playback modes. The hosted EPT package
+is built separately; check `ept list` for its available stable version.
 Check `playmidi --help`, `playpcm --help`, `playgus --help` and
 `playtwin --help` on ELKS when the matching helper is installed.
 
@@ -185,7 +184,7 @@ Press **V** in the browser for supported VGM/VGZ game music, then select
 an offered compatible playback device and return to the queue. Hardware and
 format limits are described below.
 
-## One frontend, twelve commands
+## One frontend, separate helpers
 
 Start **`sigdeck`**. It is the frontend for browsing, saving and playing music;
 you do not need to remember or run the separate hardware players. The menu
@@ -213,8 +212,8 @@ only installs the first ten commands.
 | `playgus` | `playgus` | Play MIDI through GF1 with a matching local sample bank |
 
 For example, `sigdeck --help` explains the frontend; `playmod --help`
-explains supported MOD playback options in the renamed profile. Both EPT
-source profiles build twelve binaries, not duplicate copies or aliases.
+explains supported MOD playback options in the renamed profile. The source profiles build the same helpers under their respective names,
+including the optional `modems` and `playtwin` binaries.
 The source includes uncompressed reference pages in `man/`. The docs-only
 EPT recipe update installs `/lib/man1/sigdeck.1`. Use `man sigdeck`.
 Once the MIDI package is qualified, `man playmidi` and `man playgus` will
@@ -233,7 +232,7 @@ make ELKS=/path/to/elks EPT_83=1      # previous EPT names in ept83/
 make ELKS=/path/to/elks               # traditional manual names
 ```
 
-When copying a build manually, install all twelve executables from the **same**
+When copying a build manually, install the executables from the **same**
 profile in `/bin`; do not mix names from different profiles. Start
 `sigdeck` for either FAT-safe build or `signaldeck` for the traditional
 manual build.
@@ -249,6 +248,18 @@ The four-channel MOD player mixes the original samples live through ELKS
 `/dev/dsp` (8-bit mono, about 11 kHz). No pre-rendering or WAV conversion.
 Use a Sound Blaster PCM-enabled ELKS kernel. PicoGUS must be in Sound Blaster
 mode with matching port, IRQ and DMA settings.
+
+On real-mode ELKS with the supported `/dev/ems` storage device and sufficient
+free contiguous EMS pages, `playmod --sbems FILE.MOD` uses the separate
+`modems` helper. It copies and verifies the original source file, closes
+the disk file before opening PCM, then mixes live from EMS. It does not
+pre-render audio. Set `SD_MOD_EMS=1` in the environment before launching
+SignalDeck to use this mode for ordinary MOD selections. Unset it or set it
+to `0` to retain the normal disk-based player. Explicit EMS selection refuses
+before audio if the helper or cache is unavailable; it never silently falls
+back to disk streaming. The EMS helper retains its 270-second playback
+guard. This mode was tested through a complete MOD on a real CompuADD with
+PicoMEM and PicoGUS; it is not a general fix for BIOS disk/audio contention.
 
 The browser and mixer accept four-channel ProTracker files up to 2,163,710
 bytes (128 patterns and 31 samples of at most 65,534 bytes each).
